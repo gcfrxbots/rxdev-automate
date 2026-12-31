@@ -1,13 +1,13 @@
 {
     "schemaVersion":  1,
     "repo":  "gcfrxbots/rxdev-automate",
-    "branch":  "main",
-    "updatedAtUtc":  "2026-12-31T05:35:09Z",
+    "branch":  "dev",
+    "updatedAtUtc":  "2026-12-31T05:35:26Z",
     "versionCode":  1,
     "versionName":  "1.0.0",
     "file":  "rxdev-automate.apk",
-    "downloadUrl":  "https://raw.githubusercontent.com/gcfrxbots/rxdev-automate/main/Releases/rxdev-automate.apk",
+    "downloadUrl":  "https://raw.githubusercontent.com/gcfrxbots/rxdev-automate/dev/Releases/rxdev-automate.apk",
     "sha256":  "1c6dcf8a79fe80c9ac3bf538f5b55a1ecc8e0ae738954f245d1ba4dc083f63fd",
     "sizeBytes":  11668502,
-    "notes":  "Initial release: pirate theme, Darker dimmer (20%-60%) + Quick Settings tile, HyperOS reliability, GitHub updater"
+    "notes":  "Initial dev release: pirate theme, Darker dimmer (20%-60%) + Quick Settings tile, HyperOS reliability, GitHub updater"
 }
