@@ -1,0 +1,35 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Ship wheel outer & inner rim -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#E6B34B"
+        android:strokeWidth="4.2"
+        android:pathData="M54,54m-20,0a20,20 0,1 1,40 0a20,20 0,1 1,-40 0" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFD272"
+        android:strokeWidth="2.8"
+        android:pathData="M54,54m-7.5,0a7.5,7.5 0,1 1,15 0a7.5,7.5 0,1 1,-15 0" />
+    <!-- 8 wheel spokes / handles -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F7EEDB"
+        android:strokeWidth="3.6"
+        android:strokeLineCap="round"
+        android:pathData="M54,25V46M54,62V83M25,54H46M62,54H83M33.5,33.5L48.5,48.5M59.5,59.5L74.5,74.5M74.5,33.5L59.5,48.5M48.5,59.5L33.5,74.5" />
+    <!-- Center crimson wax-seal dot -->
+    <path
+        android:fillColor="#B93B3B"
+        android:pathData="M54,54m-3.8,0a3.8,3.8 0,1 1,7.6 0a3.8,3.8 0,1 1,-7.6 0" />
+    <!-- Cute seafoam wave ribbon underneath -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#3FB7B0"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:pathData="M28,84C35,79 42,79 49,84C56,89 63,89 70,84C74,81 77,81 80,83" />
+</vector>
