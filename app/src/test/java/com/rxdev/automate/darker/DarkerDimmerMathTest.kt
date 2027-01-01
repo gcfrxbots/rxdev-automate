@@ -19,9 +19,12 @@ class DarkerDimmerMathTest {
 
     @Test
     fun percentToAlphaMatchesClampedFraction() {
-        assertEquals(0.20f, DarkerMath.percentToAlpha(5), 0.0001f)
-        assertEquals(0.35f, DarkerMath.percentToAlpha(35), 0.0001f)
-        assertEquals(0.80f, DarkerMath.percentToAlpha(95), 0.0001f)
+        assertEquals(0.80f, DarkerMath.percentToAlpha(5), 0.0001f)
+        assertEquals(0.80f, DarkerMath.percentToAlpha(20), 0.0001f)
+        assertEquals(0.65f, DarkerMath.percentToAlpha(35), 0.0001f)
+        assertEquals(0.40f, DarkerMath.percentToAlpha(60), 0.0001f)
+        assertEquals(0.20f, DarkerMath.percentToAlpha(80), 0.0001f)
+        assertEquals(0.20f, DarkerMath.percentToAlpha(95), 0.0001f)
     }
 
     @Test

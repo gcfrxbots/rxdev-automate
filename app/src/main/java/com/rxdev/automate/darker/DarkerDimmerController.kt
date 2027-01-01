@@ -66,8 +66,8 @@ class DarkerDimmerController(
         val next = prefs.update { it.copy(enabled = enabled, paused = false) }
         val status = resolveStatus(next, DarkerAccessibilityService.isConnected.value, HyperOsHelper.canDrawOverlays(appContext))
         val note = when (status) {
-            DarkerStatus.ACTIVE_FULL_SCREEN -> "Fading to ${next.dimPercent}% (full screen incl. lock screen & bars)"
-            DarkerStatus.ACTIVE_STANDARD_OVERLAY -> "Fading to ${next.dimPercent}% (standard overlay)"
+            DarkerStatus.ACTIVE_FULL_SCREEN -> "Fading to ${next.dimPercent}% visible (full screen incl. lock screen & bars)"
+            DarkerStatus.ACTIVE_STANDARD_OVERLAY -> "Fading to ${next.dimPercent}% visible (standard overlay)"
             DarkerStatus.OFF -> "Screen dimmer fading off"
             else -> null
         }
@@ -81,7 +81,7 @@ class DarkerDimmerController(
         val cur = prefs.load()
         if (!cur.enabled) return cur
         val next = prefs.update { it.copy(paused = paused) }
-        val note = if (paused) "Paused (${next.dimPercent}%)" else "Resuming to ${next.dimPercent}%"
+        val note = if (paused) "Paused (${next.dimPercent}% visible)" else "Resuming to ${next.dimPercent}% visible"
         _uiState.value = buildUiState(next, note)
         applyToServices(next, animate = true)
         requestTileUpdate()

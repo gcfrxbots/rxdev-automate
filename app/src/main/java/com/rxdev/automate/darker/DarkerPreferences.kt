@@ -19,14 +19,14 @@ data class DarkerConfig(
 object DarkerMath {
     const val MIN_DIM_PERCENT = 20
     const val MAX_DIM_PERCENT = 80
-    const val DEFAULT_DIM_PERCENT = 40
+    const val DEFAULT_DIM_PERCENT = 60
     const val STEP_DIM_PERCENT = 10
 
     fun clampPercent(percent: Int): Int = percent.coerceIn(MIN_DIM_PERCENT, MAX_DIM_PERCENT)
 
     fun stepPercent(current: Int, delta: Int): Int = clampPercent(current + delta)
 
-    fun percentToAlpha(percent: Int): Float = clampPercent(percent) / 100f
+    fun percentToAlpha(percent: Int): Float = (100 - clampPercent(percent)) / 100f
 
     fun computeSafeWindowAlpha(maxObscuringOpacity: Float): Float {
         val cap = maxObscuringOpacity.coerceIn(0.20f, 1.0f)
