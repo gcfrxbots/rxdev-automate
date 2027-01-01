@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.rxdev.automate.darker.DarkerMath
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -387,7 +388,7 @@ fun SwayingLanternPreview(
         label = "lanternMotes",
     )
     val overlayAlpha by animateFloatAsState(
-        targetValue = if (enabled) dimPercent.coerceIn(20, 80) / 100f else 0f,
+        targetValue = if (enabled) DarkerMath.percentToAlpha(dimPercent) else 0f,
         animationSpec = tween(durationMillis = 200),
         label = "previewDimAlpha",
     )
@@ -538,7 +539,7 @@ fun SwayingLanternPreview(
                 .padding(horizontal = 10.dp, vertical = 4.dp),
         ) {
             Text(
-                text = if (enabled) "Live preview: $dimPercent% filter" else "Preview: off",
+                text = if (enabled) "Live preview: $dimPercent% visible" else "Preview: off",
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = if (enabled) BrassBright else MapInkMuted,

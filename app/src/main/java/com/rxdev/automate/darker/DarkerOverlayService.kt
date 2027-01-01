@@ -25,6 +25,7 @@ import android.util.Log
 import android.view.View
 import android.view.WindowManager
 import android.view.animation.PathInterpolator
+import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -125,9 +126,9 @@ class DarkerOverlayService : Service() {
         when (action) {
             ACTION_STEP_LIGHTER -> {
                 if (controller != null) {
-                    controller.adjustDimPercent(-DarkerMath.STEP_DIM_PERCENT)
+                    controller.adjustDimPercent(DarkerMath.STEP_DIM_PERCENT)
                 } else {
-                    val next = DarkerMath.stepPercent(cfg.dimPercent, -DarkerMath.STEP_DIM_PERCENT)
+                    val next = DarkerMath.stepPercent(cfg.dimPercent, DarkerMath.STEP_DIM_PERCENT)
                     DarkerPreferences(this).update { it.copy(dimPercent = next) }
                     applyOverlayState(next, paused = false, animate = true)
                     updateNotification(next, paused = false)
@@ -137,9 +138,9 @@ class DarkerOverlayService : Service() {
 
             ACTION_STEP_DARKER -> {
                 if (controller != null) {
-                    controller.adjustDimPercent(DarkerMath.STEP_DIM_PERCENT)
+                    controller.adjustDimPercent(-DarkerMath.STEP_DIM_PERCENT)
                 } else {
-                    val next = DarkerMath.stepPercent(cfg.dimPercent, DarkerMath.STEP_DIM_PERCENT)
+                    val next = DarkerMath.stepPercent(cfg.dimPercent, -DarkerMath.STEP_DIM_PERCENT)
                     DarkerPreferences(this).update { it.copy(dimPercent = next) }
                     applyOverlayState(next, paused = false, animate = true)
                     updateNotification(next, paused = false)
@@ -506,30 +507,59 @@ class DarkerOverlayService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+        val remoteViews = RemoteViews(packageName, R.layout.notification_darker_controls)
+        if (paused) {
+            remoteViews.setTextViewText(R.id.notif_darker_title, "Darker • Paused")
+            remoteViews.setTextViewText(R.id.notif_darker_subtitle, "$dimPercent% screen visible")
+            remoteViews.setViewVisibility(R.id.notif_controls_active, View.GONE)
+            remoteViews.setViewVisibility(R.id.notif_controls_paused, View.VISIBLE)
+            remoteViews.setOnClickPendingIntent(
+                R.id.btn_darker_resume,
+                serviceActionPendingIntent(ACTION_RESUME, REQ_RESUME),
+            )
+            remoteViews.setOnClickPendingIntent(
+                R.id.btn_darker_off,
+                serviceActionPendingIntent(ACTION_TURN_OFF, REQ_TURN_OFF),
+            )
+        } else {
+            remoteViews.setTextViewText(R.id.notif_darker_title, "Darker • $dimPercent%")
+            remoteViews.setTextViewText(R.id.notif_darker_subtitle, "$dimPercent% screen visible")
+            remoteViews.setViewVisibility(R.id.notif_controls_active, View.VISIBLE)
+            remoteViews.setViewVisibility(R.id.notif_controls_paused, View.GONE)
+            remoteViews.setOnClickPendingIntent(
+                R.id.btn_darker_down,
+                serviceActionPendingIntent(ACTION_STEP_DARKER, REQ_DARKER),
+            )
+            remoteViews.setOnClickPendingIntent(
+                R.id.btn_darker_up,
+                serviceActionPendingIntent(ACTION_STEP_LIGHTER, REQ_LIGHTER),
+            )
+            remoteViews.setOnClickPendingIntent(
+                R.id.btn_darker_pause,
+                serviceActionPendingIntent(ACTION_PAUSE, REQ_PAUSE),
+            )
+        }
+
+        val fallbackTitle = if (paused) {
+            "Darker • Paused ($dimPercent% visible)"
+        } else {
+            "Darker • $dimPercent% visible"
+        }
+
+        return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_tile_darker)
+            .setContentTitle(fallbackTitle)
             .setContentIntent(openIntent)
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setCustomContentView(remoteViews)
+            .setCustomBigContentView(remoteViews)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
-
-        if (paused) {
-            builder
-                .setContentTitle("Darker • Paused ($dimPercent%)")
-                .addAction(0, "Resume", serviceActionPendingIntent(ACTION_RESUME, REQ_RESUME))
-                .addAction(0, "Off", serviceActionPendingIntent(ACTION_TURN_OFF, REQ_TURN_OFF))
-        } else {
-            builder
-                .setContentTitle("Darker • $dimPercent%")
-                .addAction(0, "↑", serviceActionPendingIntent(ACTION_STEP_DARKER, REQ_DARKER))
-                .addAction(0, "↓", serviceActionPendingIntent(ACTION_STEP_LIGHTER, REQ_LIGHTER))
-                .addAction(0, "Pause", serviceActionPendingIntent(ACTION_PAUSE, REQ_PAUSE))
-        }
-
-        return builder.build()
+            .build()
     }
 
     private fun serviceActionPendingIntent(action: String, requestCode: Int): PendingIntent {

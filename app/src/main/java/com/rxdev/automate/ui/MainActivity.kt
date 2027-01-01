@@ -637,8 +637,8 @@ private fun DarkerDetailScreen(
     var lastHapticPreset by remember { mutableIntStateOf(cfg.dimPercent / 10) }
 
     val statusText = when (state.status) {
-        DarkerStatus.ACTIVE_FULL_SCREEN -> "Full screen active • ${cfg.dimPercent}% (incl. lock screen & bars)"
-        DarkerStatus.ACTIVE_STANDARD_OVERLAY -> "Standard overlay • ${cfg.dimPercent}% (enable Accessibility for bars)"
+        DarkerStatus.ACTIVE_FULL_SCREEN -> "Full screen active • ${cfg.dimPercent}% visible (incl. lock screen & bars)"
+        DarkerStatus.ACTIVE_STANDARD_OVERLAY -> "Standard overlay • ${cfg.dimPercent}% visible (enable Accessibility for bars)"
         DarkerStatus.PAUSED -> "Paused • tap Resume or use notification"
         DarkerStatus.NEEDS_PERMISSION -> "Enable Accessibility or Display Over Other Apps below"
         DarkerStatus.OFF -> if (state.accessibilityServiceConnected) {
@@ -721,7 +721,7 @@ private fun DarkerDetailScreen(
                             border = BorderStroke(1.dp, BrassBorder),
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text("Light -10%", color = BrassBright, fontSize = 12.sp, maxLines = 1)
+                            Text("Darker -10%", color = BrassBright, fontSize = 11.sp, maxLines = 1)
                         }
                         Button(
                             onClick = {
@@ -750,7 +750,7 @@ private fun DarkerDetailScreen(
                             border = BorderStroke(1.dp, BrassBorder),
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text("Dark +10%", color = BrassBright, fontSize = 12.sp, maxLines = 1)
+                            Text("Brighter +10%", color = BrassBright, fontSize = 11.sp, maxLines = 1)
                         }
                     }
                 }
@@ -761,9 +761,16 @@ private fun DarkerDetailScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Darkness Filter", fontWeight = FontWeight.SemiBold, color = ParchmentText)
+                    Column {
+                        Text("Screen Brightness", fontWeight = FontWeight.SemiBold, color = ParchmentText)
+                        Text(
+                            "20% = darkest (20% visible) • 80% = brightest (80% visible)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MapInkMuted,
+                        )
+                    }
                     PiratePill(
-                        label = "${cfg.dimPercent}%",
+                        label = "${cfg.dimPercent}% visible",
                         textColor = BrassBright,
                         bgColor = BrassContainer,
                     )
@@ -953,7 +960,7 @@ private fun DarkerDetailScreen(
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     SettingActionRow(
                         title = "Notification Controls",
-                        subtitle = "Shows ↑, ↓, and Pause controls while active",
+                        subtitle = "Shows large ↓ (darker), ↑ (brighter), and Pause controls",
                         badge = if (state.hasNotificationPermission) "OK" else "Allow",
                         ok = state.hasNotificationPermission,
                         onClick = onRequestNotifications,
