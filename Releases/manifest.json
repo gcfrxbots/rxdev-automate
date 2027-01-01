@@ -2,12 +2,12 @@
     "schemaVersion":  1,
     "repo":  "gcfrxbots/rxdev-automate",
     "branch":  "main",
-    "updatedAtUtc":  "2027-01-01T21:10:05Z",
-    "versionCode":  5,
-    "versionName":  "1.4.0",
+    "updatedAtUtc":  "2027-01-01T21:20:27Z",
+    "versionCode":  6,
+    "versionName":  "1.4.1",
     "file":  "rxdev-automate.apk",
     "downloadUrl":  "https://raw.githubusercontent.com/gcfrxbots/rxdev-automate/main/Releases/rxdev-automate.apk",
-    "sha256":  "d75c7efba8d6e521d5ec53ddbec432fe900131ef362b897cbb12143b94adb1b6",
-    "sizeBytes":  11689934,
-    "notes":  "Invert Darker percentage (20% = 20% visible), invert arrows (down = darker), and add larger wider notification controls"
+    "sha256":  "852b6ccccf4003de85f2bed42b9ef3bd36d453044bfb87a772b1bfa017c18331",
+    "sizeBytes":  11689930,
+    "notes":  "Slightly smaller Darker notification control buttons"
 }
