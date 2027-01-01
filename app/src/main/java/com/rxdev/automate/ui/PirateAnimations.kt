@@ -387,7 +387,7 @@ fun SwayingLanternPreview(
         label = "lanternMotes",
     )
     val overlayAlpha by animateFloatAsState(
-        targetValue = if (enabled) dimPercent.coerceIn(20, 60) / 100f else 0f,
+        targetValue = if (enabled) dimPercent.coerceIn(20, 80) / 100f else 0f,
         animationSpec = tween(durationMillis = 200),
         label = "previewDimAlpha",
     )
@@ -548,14 +548,14 @@ fun SwayingLanternPreview(
 }
 
 /**
- * Handcrafted brass instrument tick gauge positioned beneath the Darker slider (20%–60%).
+ * Handcrafted brass instrument tick gauge positioned beneath the Darker slider (20%–80%).
  */
 @Composable
 fun BrassTickGaugeBar(
     dimPercent: Int,
     modifier: Modifier = Modifier,
 ) {
-    val fraction = ((dimPercent.coerceIn(20, 60) - 20f) / 40f).coerceIn(0f, 1f)
+    val fraction = ((dimPercent.coerceIn(20, 80) - 20f) / 60f).coerceIn(0f, 1f)
     Canvas(
         modifier = modifier
             .fillMaxWidth()
@@ -576,12 +576,12 @@ fun BrassTickGaugeBar(
             strokeWidth = 3f,
             cap = StrokeCap.Round,
         )
-        // Major ticks at 20, 30, 40, 50, 60 and minor ticks halfway between
-        for (i in 0..8) {
-            val x = pad + span * (i / 8f)
+        // Major ticks at 20, 30, 40, 50, 60, 70, 80 and minor ticks halfway between
+        for (i in 0..12) {
+            val x = pad + span * (i / 12f)
             val isMajor = i % 2 == 0
             val tickH = if (isMajor) 12f else 6f
-            val reached = (i / 8f) <= fraction + 0.001f
+            val reached = (i / 12f) <= fraction + 0.001f
             drawLine(
                 color = if (reached) BrassBright else BrassBorder,
                 start = Offset(x, y - tickH / 2f),

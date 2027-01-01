@@ -664,7 +664,7 @@ private fun DarkerDetailScreen(
             )
         }
 
-        // Main toggle + Brass-gauged Darkness Slider (20–60%)
+        // Main toggle + Brass-gauged Darkness Slider (20–80%)
         item {
             PirateCard(
                 borderColor = if (cfg.enabled && !cfg.paused) BrassGold else HullBorder,
@@ -780,7 +780,7 @@ private fun DarkerDetailScreen(
                         onChangePercent(next, false)
                     },
                     valueRange = DarkerMath.MIN_DIM_PERCENT.toFloat()..DarkerMath.MAX_DIM_PERCENT.toFloat(),
-                    steps = 39,
+                    steps = 59,
                     colors = SliderDefaults.colors(
                         thumbColor = BrassBright,
                         activeTrackColor = BrassGold,
@@ -790,7 +790,7 @@ private fun DarkerDetailScreen(
                 BrassTickGaugeBar(dimPercent = cfg.dimPercent)
                 Spacer(Modifier.height(6.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(20, 30, 40, 50, 60).forEach { pct ->
+                    listOf(20, 30, 40, 50, 60, 70, 80).forEach { pct ->
                         FilterChip(
                             selected = cfg.dimPercent == pct,
                             onClick = {
@@ -953,7 +953,7 @@ private fun DarkerDetailScreen(
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     SettingActionRow(
                         title = "Notification Controls",
-                        subtitle = "Shows Pause, Light -10%, and Dark +10% while active",
+                        subtitle = "Shows ↑, ↓, and Pause controls while active",
                         badge = if (state.hasNotificationPermission) "OK" else "Allow",
                         ok = state.hasNotificationPermission,
                         onClick = onRequestNotifications,

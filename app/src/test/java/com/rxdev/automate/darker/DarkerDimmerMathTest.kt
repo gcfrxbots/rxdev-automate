@@ -8,20 +8,20 @@ import org.junit.Test
 class DarkerDimmerMathTest {
 
     @Test
-    fun clampPercentEnforces20To60Range() {
+    fun clampPercentEnforces20To80Range() {
         assertEquals(20, DarkerMath.clampPercent(0))
         assertEquals(20, DarkerMath.clampPercent(19))
         assertEquals(20, DarkerMath.clampPercent(20))
         assertEquals(42, DarkerMath.clampPercent(42))
-        assertEquals(60, DarkerMath.clampPercent(60))
-        assertEquals(60, DarkerMath.clampPercent(95))
+        assertEquals(80, DarkerMath.clampPercent(80))
+        assertEquals(80, DarkerMath.clampPercent(95))
     }
 
     @Test
     fun percentToAlphaMatchesClampedFraction() {
         assertEquals(0.20f, DarkerMath.percentToAlpha(5), 0.0001f)
         assertEquals(0.35f, DarkerMath.percentToAlpha(35), 0.0001f)
-        assertEquals(0.60f, DarkerMath.percentToAlpha(80), 0.0001f)
+        assertEquals(0.80f, DarkerMath.percentToAlpha(95), 0.0001f)
     }
 
     @Test
@@ -56,8 +56,9 @@ class DarkerDimmerMathTest {
         assertEquals(20, DarkerMath.stepPercent(25, -10))
         assertEquals(20, DarkerMath.stepPercent(20, -10))
         assertEquals(50, DarkerMath.stepPercent(40, 10))
-        assertEquals(60, DarkerMath.stepPercent(55, 10))
-        assertEquals(60, DarkerMath.stepPercent(60, 10))
+        assertEquals(70, DarkerMath.stepPercent(60, 10))
+        assertEquals(80, DarkerMath.stepPercent(75, 10))
+        assertEquals(80, DarkerMath.stepPercent(80, 10))
     }
 
     @Test

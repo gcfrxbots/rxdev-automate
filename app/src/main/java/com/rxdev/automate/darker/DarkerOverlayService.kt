@@ -480,7 +480,7 @@ class DarkerOverlayService : Service() {
                 "Darker Controls",
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
-                description = "Ongoing Darker dimmer status with Pause, Light -10%, and Dark +10% controls"
+                description = "Ongoing Darker dimmer status with up, down, and pause controls"
                 setShowBadge(false)
                 enableLights(false)
                 enableVibration(false)
@@ -519,20 +519,13 @@ class DarkerOverlayService : Service() {
         if (paused) {
             builder
                 .setContentTitle("Darker • Paused ($dimPercent%)")
-                .setContentText("Tap Resume to fade screen dimmer back on")
                 .addAction(0, "Resume", serviceActionPendingIntent(ACTION_RESUME, REQ_RESUME))
-                .addAction(0, "Turn Off", serviceActionPendingIntent(ACTION_TURN_OFF, REQ_TURN_OFF))
+                .addAction(0, "Off", serviceActionPendingIntent(ACTION_TURN_OFF, REQ_TURN_OFF))
         } else {
-            val subtitle = when {
-                dimPercent <= DarkerMath.MIN_DIM_PERCENT -> "At minimum (${DarkerMath.MIN_DIM_PERCENT}%)"
-                dimPercent >= DarkerMath.MAX_DIM_PERCENT -> "At maximum (${DarkerMath.MAX_DIM_PERCENT}%)"
-                else -> "Screen dimmer active"
-            }
             builder
                 .setContentTitle("Darker • $dimPercent%")
-                .setContentText(subtitle)
-                .addAction(0, "Light -10%", serviceActionPendingIntent(ACTION_STEP_LIGHTER, REQ_LIGHTER))
-                .addAction(0, "Dark +10%", serviceActionPendingIntent(ACTION_STEP_DARKER, REQ_DARKER))
+                .addAction(0, "↑", serviceActionPendingIntent(ACTION_STEP_DARKER, REQ_DARKER))
+                .addAction(0, "↓", serviceActionPendingIntent(ACTION_STEP_LIGHTER, REQ_LIGHTER))
                 .addAction(0, "Pause", serviceActionPendingIntent(ACTION_PAUSE, REQ_PAUSE))
         }
 
