@@ -1,6 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">RxDev Automate</string>
-    <string name="darker_a11y_label">RxDev Automate Darker</string>
-    <string name="darker_a11y_description">Draws a full-screen touch-through dimming filter (including status bar, navigation bar, and lock screen) and keeps it active reliably on HyperOS.</string>
 </resources>

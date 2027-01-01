@@ -49,4 +49,30 @@ class DarkerDimmerMathTest {
         assertEquals("12:30 PM", DarkerMath.formatTime12h(12, 30))
         assertEquals("10:00 PM", DarkerMath.formatTime12h(22, 0))
     }
+
+    @Test
+    fun stepPercentMovesByTenAndClamps() {
+        assertEquals(30, DarkerMath.stepPercent(20, 10))
+        assertEquals(20, DarkerMath.stepPercent(25, -10))
+        assertEquals(20, DarkerMath.stepPercent(20, -10))
+        assertEquals(50, DarkerMath.stepPercent(40, 10))
+        assertEquals(60, DarkerMath.stepPercent(55, 10))
+        assertEquals(60, DarkerMath.stepPercent(60, 10))
+    }
+
+    @Test
+    fun safeWindowAlphaStaysBelowSystemCap() {
+        assertEquals(0.65f, DarkerMath.computeSafeWindowAlpha(0.80f), 0.0001f)
+        assertEquals(0.65f, DarkerMath.computeSafeWindowAlpha(1.00f), 0.0001f)
+        assertEquals(0.58f, DarkerMath.computeSafeWindowAlpha(0.60f), 0.0001f)
+        assertEquals(0.20f, DarkerMath.computeSafeWindowAlpha(0.15f), 0.0001f)
+    }
+
+    @Test
+    fun effectiveAlphaMapsCleanlyIntoViewAlpha() {
+        assertEquals(0.0f, DarkerMath.effectiveAlphaToViewAlpha(0f, 0.65f), 0.0001f)
+        assertEquals(0.61538f, DarkerMath.effectiveAlphaToViewAlpha(0.40f, 0.65f), 0.0005f)
+        assertEquals(1.0f, DarkerMath.effectiveAlphaToViewAlpha(0.75f, 0.65f), 0.0001f)
+        assertEquals(0.0f, DarkerMath.effectiveAlphaToViewAlpha(0.40f, 0.0f), 0.0001f)
+    }
 }

@@ -99,9 +99,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rxdev.automate.AutomateApplication
-import com.rxdev.automate.darker.DarkerActiveBackend
 import com.rxdev.automate.darker.DarkerDimmerController
 import com.rxdev.automate.darker.DarkerMath
+import com.rxdev.automate.darker.DarkerStatus
 import com.rxdev.automate.darker.DarkerUiState
 import com.rxdev.automate.system.HyperOsHelper
 import com.rxdev.automate.update.AutomateUpdateUiState
@@ -201,7 +201,7 @@ private fun RxDevAutomateApp(
 
     val notifPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
-    ) { /* optional notification permission */ }
+    ) { darkerController.refreshState() }
 
     BackHandler(enabled = activeDetail != AutomationDetail.NONE) {
         activeDetail = AutomationDetail.NONE
@@ -369,7 +369,13 @@ private fun RxDevAutomateApp(
                                 }
                                 darkerController.setEnabled(enabled)
                             },
-                            onChangePercent = { pct -> darkerController.setDimPercent(pct) },
+                            onChangePercent = { pct, animate ->
+                                darkerController.setDimPercent(pct, animate = animate)
+                            },
+                            onAdjustPercent = { delta ->
+                                darkerController.adjustDimPercent(delta)
+                            },
+                            onTogglePause = { darkerController.togglePause() },
                             onToggleSchedule = { enabled -> darkerController.updateSchedule(enabled = enabled) },
                             onPickStartTime = {
                                 TimePickerDialog(
@@ -392,8 +398,16 @@ private fun RxDevAutomateApp(
                             onAddTile = {
                                 HyperOsHelper.requestAddDarkerTile(context) { msg -> tileNote = msg }
                             },
-                            onOpenAccessibility = { HyperOsHelper.openAccessibilitySettings(context) },
                             onOpenOverlay = { HyperOsHelper.openOverlaySettings(context) },
+                            onRequestNotifications = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                    !HyperOsHelper.hasNotificationPermission(context)
+                                ) {
+                                    notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    HyperOsHelper.openNotificationSettings(context)
+                                }
+                            },
                             onOpenBattery = { HyperOsHelper.requestIgnoreBatteryOptimizations(context) },
                             onOpenHyperOsBattery = { HyperOsHelper.openXiaomiBatterySettings(context) },
                         )
@@ -420,7 +434,6 @@ private fun RxDevAutomateApp(
                             onOpenHyperOsAutostart = { HyperOsHelper.openXiaomiAutostartSettings(context) },
                             onOpenHyperOsPopups = { HyperOsHelper.openXiaomiOtherPermissions(context) },
                             onOpenOverlay = { HyperOsHelper.openOverlaySettings(context) },
-                            onOpenAccessibility = { HyperOsHelper.openAccessibilitySettings(context) },
                             onOpenAppInfo = { HyperOsHelper.openAppDetails(context) },
                             onToggleAutoCheck = { updateManager.setAutoCheckEnabled(it) },
                             onSelectBranch = { branch -> scope.launch { updateManager.setBranch(branch) } },
@@ -527,7 +540,7 @@ private fun AutomationsTab(
                             color = ParchmentText,
                         )
                         Text(
-                            "Screen dimmer • 20%–60% filter + tile",
+                            "Screen dimmer • 20%–60% smooth fade",
                             style = MaterialTheme.typography.bodySmall,
                             color = MapInkMuted,
                         )
@@ -542,9 +555,21 @@ private fun AutomationsTab(
                     }
                     Spacer(Modifier.width(8.dp))
                     PiratePill(
-                        label = if (darkerState.config.enabled) "${darkerState.config.dimPercent}% ON" else "Off",
-                        textColor = if (darkerState.config.enabled) BrassBright else MapInkMuted,
-                        bgColor = if (darkerState.config.enabled) BrassContainer else HullElevated,
+                        label = when {
+                            darkerState.config.enabled && darkerState.config.paused -> "Paused"
+                            darkerState.config.enabled -> "${darkerState.config.dimPercent}% ON"
+                            else -> "Off"
+                        },
+                        textColor = when {
+                            darkerState.config.enabled && darkerState.config.paused -> SeafoamTeal
+                            darkerState.config.enabled -> BrassBright
+                            else -> MapInkMuted
+                        },
+                        bgColor = when {
+                            darkerState.config.enabled && darkerState.config.paused -> SeafoamBg
+                            darkerState.config.enabled -> BrassContainer
+                            else -> HullElevated
+                        },
                     )
                     Icon(
                         Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -592,13 +617,15 @@ private fun DarkerDetailScreen(
     isHyperOs: Boolean,
     tileNote: String?,
     onToggleEnabled: (Boolean) -> Unit,
-    onChangePercent: (Int) -> Unit,
+    onChangePercent: (Int, Boolean) -> Unit,
+    onAdjustPercent: (Int) -> Unit,
+    onTogglePause: () -> Unit,
     onToggleSchedule: (Boolean) -> Unit,
     onPickStartTime: () -> Unit,
     onPickEndTime: () -> Unit,
     onAddTile: () -> Unit,
-    onOpenAccessibility: () -> Unit,
     onOpenOverlay: () -> Unit,
+    onRequestNotifications: () -> Unit,
     onOpenBattery: () -> Unit,
     onOpenHyperOsBattery: () -> Unit,
 ) {
@@ -606,17 +633,11 @@ private fun DarkerDetailScreen(
     val haptics = LocalHapticFeedback.current
     var lastHapticPreset by remember { mutableIntStateOf(cfg.dimPercent / 10) }
 
-    val backendText = when (state.activeBackend) {
-        DarkerActiveBackend.ACCESSIBILITY_FULL -> "Full screen active (covers status & nav bars)"
-        DarkerActiveBackend.OVERLAY_FALLBACK -> "Standard overlay active (enable Accessibility for bars)"
-        DarkerActiveBackend.NEEDS_PERMISSION -> "Permission required to draw dimmer filter"
-        DarkerActiveBackend.NONE -> if (state.accessibilityServiceConnected) {
-            "Ready (full-screen mode available)"
-        } else if (state.canDrawOverlays) {
-            "Ready (standard overlay mode)"
-        } else {
-            "Grant Accessibility or Overlay permission below"
-        }
+    val statusText = when (state.status) {
+        DarkerStatus.ACTIVE -> "Active • ${cfg.dimPercent}% filter"
+        DarkerStatus.PAUSED -> "Paused • tap Resume or use notification"
+        DarkerStatus.NEEDS_OVERLAY_PERMISSION -> "Grant Display Over Other Apps below"
+        DarkerStatus.OFF -> "Ready • smooth fade overlay (no Accessibility needed)"
     }
 
     LazyColumn(
@@ -631,14 +652,14 @@ private fun DarkerDetailScreen(
         item {
             SwayingLanternPreview(
                 dimPercent = cfg.dimPercent,
-                enabled = cfg.enabled,
+                enabled = cfg.enabled && !cfg.paused,
             )
         }
 
         // Main toggle + Brass-gauged Darkness Slider (20–60%)
         item {
             PirateCard(
-                borderColor = if (cfg.enabled) BrassGold else HullBorder,
+                borderColor = if (cfg.enabled && !cfg.paused) BrassGold else HullBorder,
                 showRivets = true,
             ) {
                 Row(
@@ -649,7 +670,7 @@ private fun DarkerDetailScreen(
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                         AnchorIcon(
                             modifier = Modifier.size(26.dp),
-                            tint = if (cfg.enabled) SeafoamTeal else MapInkMuted,
+                            tint = if (cfg.enabled && !cfg.paused) SeafoamTeal else MapInkMuted,
                         )
                         Spacer(Modifier.width(10.dp))
                         Column {
@@ -660,7 +681,7 @@ private fun DarkerDetailScreen(
                                 fontSize = 18.sp,
                                 color = ParchmentText,
                             )
-                            Text(backendText, style = MaterialTheme.typography.bodySmall, color = MapInkMuted)
+                            Text(statusText, style = MaterialTheme.typography.bodySmall, color = MapInkMuted)
                         }
                     }
                     Switch(
@@ -675,6 +696,55 @@ private fun DarkerDetailScreen(
                             uncheckedTrackColor = HullElevated,
                         ),
                     )
+                }
+
+                if (cfg.enabled) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onAdjustPercent(-DarkerMath.STEP_DIM_PERCENT)
+                            },
+                            enabled = cfg.dimPercent > DarkerMath.MIN_DIM_PERCENT,
+                            border = BorderStroke(1.dp, BrassBorder),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Light -10%", color = BrassBright, fontSize = 12.sp, maxLines = 1)
+                        }
+                        Button(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onTogglePause()
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (cfg.paused) BrassGold else HullElevated,
+                                contentColor = if (cfg.paused) SeaDeep else ParchmentText,
+                            ),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                if (cfg.paused) "Resume" else "Pause",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onAdjustPercent(DarkerMath.STEP_DIM_PERCENT)
+                            },
+                            enabled = cfg.dimPercent < DarkerMath.MAX_DIM_PERCENT,
+                            border = BorderStroke(1.dp, BrassBorder),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Dark +10%", color = BrassBright, fontSize = 12.sp, maxLines = 1)
+                        }
+                    }
                 }
 
                 Spacer(Modifier.height(14.dp))
@@ -699,7 +769,7 @@ private fun DarkerDetailScreen(
                             lastHapticPreset = bucket
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
-                        onChangePercent(next)
+                        onChangePercent(next, false)
                     },
                     valueRange = DarkerMath.MIN_DIM_PERCENT.toFloat()..DarkerMath.MAX_DIM_PERCENT.toFloat(),
                     steps = 39,
@@ -717,17 +787,25 @@ private fun DarkerDetailScreen(
                             selected = cfg.dimPercent == pct,
                             onClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onChangePercent(pct)
+                                onChangePercent(pct, true)
                             },
                             label = { Text("$pct%") },
                             colors = pirateChipColors(),
                         )
                     }
                 }
-                if (cfg.reattachCount > 0) {
-                    Spacer(Modifier.height(8.dp))
+                if (!state.statusNote.isNullOrBlank()) {
+                    Spacer(Modifier.height(6.dp))
                     Text(
-                        "Self-healed ${cfg.reattachCount} time(s) after screen wake/lock.",
+                        state.statusNote,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (state.status == DarkerStatus.NEEDS_OVERLAY_PERMISSION) WaxCrimson else BrassBright,
+                    )
+                }
+                if (cfg.reattachCount > 0) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Re-attached ${cfg.reattachCount} time(s) after screen wake/unlock.",
                         style = MaterialTheme.typography.labelSmall,
                         color = SeafoamTeal,
                     )
@@ -833,7 +911,7 @@ private fun DarkerDetailScreen(
                     ShieldCrestIcon(modifier = Modifier.size(24.dp), tint = SeafoamTeal)
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        "Permissions & HyperOS Fix",
+                        "Permissions & Reliability",
                         fontFamily = FontFamily.Serif,
                         fontWeight = FontWeight.Bold,
                         color = ParchmentText,
@@ -841,25 +919,27 @@ private fun DarkerDetailScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "The stock Darker app breaks overnight because HyperOS detaches its overlay after sleep while leaving Accessibility looking enabled. This built-in version automatically re-attaches on every screen wake and unlock.",
+                    "Uses Android's overlay permission directly (no Accessibility Service needed) with automatic re-attach on screen wake and ongoing shade controls.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MapInkMuted,
                 )
                 Spacer(Modifier.height(10.dp))
                 SettingActionRow(
-                    title = "Accessibility Service (Recommended)",
-                    subtitle = "Dims status bar, gesture bar, notifications, and lock screen",
-                    badge = if (state.accessibilityServiceConnected) "Connected" else "Enable",
-                    ok = state.accessibilityServiceConnected,
-                    onClick = onOpenAccessibility,
-                )
-                SettingActionRow(
-                    title = "Display Over Other Apps (Fallback)",
-                    subtitle = "Allows instant dimming even without Accessibility",
-                    badge = if (state.canDrawOverlays) "OK" else "Optional",
+                    title = "Display Over Other Apps (Required)",
+                    subtitle = "Draws the smooth touch-through dimming filter",
+                    badge = if (state.canDrawOverlays) "OK" else "Enable",
                     ok = state.canDrawOverlays,
                     onClick = onOpenOverlay,
                 )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    SettingActionRow(
+                        title = "Notification Controls",
+                        subtitle = "Shows Pause, Light -10%, and Dark +10% while active",
+                        badge = if (state.hasNotificationPermission) "OK" else "Allow",
+                        ok = state.hasNotificationPermission,
+                        onClick = onRequestNotifications,
+                    )
+                }
                 SettingActionRow(
                     title = if (isHyperOs) "HyperOS Battery → No Restrictions" else "Battery Optimization → Unrestricted",
                     subtitle = "Prevents overnight sleep from killing the dimmer",
@@ -886,7 +966,6 @@ private fun SettingsTab(
     onOpenHyperOsAutostart: () -> Unit,
     onOpenHyperOsPopups: () -> Unit,
     onOpenOverlay: () -> Unit,
-    onOpenAccessibility: () -> Unit,
     onOpenAppInfo: () -> Unit,
     onToggleAutoCheck: (Boolean) -> Unit,
     onSelectBranch: (String) -> Unit,
@@ -966,15 +1045,9 @@ private fun SettingsTab(
                 }
                 SettingActionRow(
                     title = "Display Over Other Apps",
-                    badge = if (darkerState.canDrawOverlays) "OK" else "Optional",
+                    badge = if (darkerState.canDrawOverlays) "OK" else "Required",
                     ok = darkerState.canDrawOverlays,
                     onClick = onOpenOverlay,
-                )
-                SettingActionRow(
-                    title = "Accessibility Service (Darker)",
-                    badge = if (darkerState.accessibilityServiceConnected) "Connected" else "Enable",
-                    ok = darkerState.accessibilityServiceConnected,
-                    onClick = onOpenAccessibility,
                 )
                 SettingActionRow(
                     title = "App Info",

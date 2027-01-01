@@ -2,7 +2,6 @@ package com.rxdev.automate.darker
 
 import android.content.ComponentName
 import android.content.Context
-import android.provider.Settings
 import android.service.quicksettings.TileService
 import android.util.Log
 import com.rxdev.automate.system.HyperOsHelper
@@ -11,26 +10,25 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-enum class DarkerActiveBackend {
-    NONE,
-    ACCESSIBILITY_FULL,
-    OVERLAY_FALLBACK,
-    NEEDS_PERMISSION,
+enum class DarkerStatus {
+    OFF,
+    ACTIVE,
+    PAUSED,
+    NEEDS_OVERLAY_PERMISSION,
 }
 
 data class DarkerUiState(
     val config: DarkerConfig = DarkerConfig(),
-    val accessibilityEnabledInSettings: Boolean = false,
-    val accessibilityServiceConnected: Boolean = false,
     val canDrawOverlays: Boolean = false,
+    val hasNotificationPermission: Boolean = true,
     val batteryUnrestricted: Boolean = false,
-    val activeBackend: DarkerActiveBackend = DarkerActiveBackend.NONE,
+    val status: DarkerStatus = DarkerStatus.OFF,
     val statusNote: String? = null,
 )
 
 /**
- * Single source of truth coordinating Darker settings, active overlay backend selection,
- * Quick Settings tile refreshes, self-healing re-attach, and schedule alarms.
+ * Single source of truth coordinating Darker settings, standalone overlay service,
+ * smooth fades, ongoing notification actions, Quick Settings tile, and schedule alarms.
  */
 class DarkerDimmerController(
     context: Context,
@@ -48,35 +46,71 @@ class DarkerDimmerController(
     }
 
     fun setEnabled(enabled: Boolean): DarkerConfig {
-        val next = prefs.update { it.copy(enabled = enabled) }
-        val backend = resolveBackend(next.enabled)
-        val note = when {
-            !enabled -> "Screen dimmer off"
-            backend == DarkerActiveBackend.ACCESSIBILITY_FULL -> "Active (full screen incl. bars)"
-            backend == DarkerActiveBackend.OVERLAY_FALLBACK -> "Active (standard overlay)"
-            else -> "Enable Accessibility or Display Over Other Apps to dim screen"
+        if (enabled && !HyperOsHelper.canDrawOverlays(appContext)) {
+            val current = prefs.update { it.copy(enabled = false, paused = false) }
+            _uiState.value = buildUiState(current, "Enable Display Over Other Apps first")
+            requestTileUpdate()
+            return current
+        }
+
+        val next = prefs.update { it.copy(enabled = enabled, paused = false) }
+        val note = if (enabled) {
+            "Active (${next.dimPercent}% filter)"
+        } else {
+            "Screen dimmer off"
         }
         _uiState.value = buildUiState(next, note)
-        applyToServices(next)
+        applyToServices(next, animate = true)
         requestTileUpdate()
         return next
+    }
+
+    fun setPaused(paused: Boolean): DarkerConfig {
+        val cur = prefs.load()
+        if (!cur.enabled) return cur
+        val next = prefs.update { it.copy(paused = paused) }
+        val note = if (paused) "Paused (${next.dimPercent}%)" else "Active (${next.dimPercent}% filter)"
+        _uiState.value = buildUiState(next, note)
+        applyToServices(next, animate = true)
+        requestTileUpdate()
+        return next
+    }
+
+    fun togglePause(): DarkerConfig {
+        val cur = prefs.load()
+        if (!cur.enabled) return cur
+        return setPaused(!cur.paused)
     }
 
     fun toggle(): DarkerConfig {
         val cur = prefs.load()
-        return setEnabled(!cur.enabled)
+        return if (cur.enabled && cur.paused) {
+            setPaused(false)
+        } else {
+            setEnabled(!cur.enabled)
+        }
     }
 
-    fun setDimPercent(percent: Int): DarkerConfig {
+    fun setDimPercent(percent: Int, animate: Boolean = false): DarkerConfig {
         val clamped = DarkerMath.clampPercent(percent)
         val next = prefs.update { it.copy(dimPercent = clamped) }
         _uiState.value = buildUiState(next, _uiState.value.statusNote)
         if (next.enabled) {
-            DarkerAccessibilityService.updateIntensity(clamped)
-            DarkerOverlayService.updateIntensity(appContext, clamped)
+            DarkerOverlayService.applyState(
+                context = appContext,
+                dimPercent = next.dimPercent,
+                paused = next.paused,
+                animate = animate && !next.paused,
+            )
         }
         requestTileUpdate()
         return next
+    }
+
+    fun adjustDimPercent(delta: Int): DarkerConfig {
+        val cur = prefs.load()
+        val nextPct = DarkerMath.stepPercent(cur.dimPercent, delta)
+        return setDimPercent(nextPct, animate = true)
     }
 
     fun updateSchedule(
@@ -111,13 +145,6 @@ class DarkerDimmerController(
         return next
     }
 
-    fun onServiceStateChanged() {
-        val cfg = prefs.load()
-        applyToServices(cfg)
-        _uiState.value = buildUiState(cfg, _uiState.value.statusNote)
-        requestTileUpdate()
-    }
-
     fun notifyReattached() {
         val updated = prefs.recordReattach()
         _uiState.update { buildUiState(updated, it.statusNote) }
@@ -125,7 +152,7 @@ class DarkerDimmerController(
 
     fun applyCurrentState() {
         val cfg = prefs.load()
-        applyToServices(cfg)
+        applyToServices(cfg, animate = true)
         if (cfg.scheduleEnabled) {
             DarkerScheduleReceiver.scheduleNextAlarms(appContext, cfg)
         }
@@ -133,26 +160,16 @@ class DarkerDimmerController(
         requestTileUpdate()
     }
 
-    fun applyToServices(cfg: DarkerConfig) {
-        val a11yConnected = DarkerAccessibilityService.isConnected.value
-        val canOverlay = HyperOsHelper.canDrawOverlays(appContext)
-
+    fun applyToServices(cfg: DarkerConfig, animate: Boolean = true) {
         if (!cfg.enabled) {
-            DarkerAccessibilityService.hideOverlay()
-            DarkerOverlayService.stop(appContext)
+            DarkerOverlayService.fadeOutAndStop(appContext)
             return
         }
-
-        if (a11yConnected) {
-            // Accessibility overlay covers status bar, gesture bar, notifications, and lock screen.
-            DarkerAccessibilityService.showOrUpdate(cfg.dimPercent)
-            // Keep lightweight FGS sentinel running so HyperOS won't silently kill our process overnight.
-            DarkerOverlayService.startSentinel(appContext, cfg.dimPercent)
-        } else if (canOverlay) {
-            DarkerOverlayService.startOverlayFallback(appContext, cfg.dimPercent)
+        if (HyperOsHelper.canDrawOverlays(appContext)) {
+            DarkerOverlayService.applyState(appContext, cfg.dimPercent, cfg.paused, animate)
         } else {
-            Log.w(TAG, "Darker enabled but neither Accessibility nor Overlay permission is active")
-            DarkerOverlayService.stop(appContext)
+            Log.w(TAG, "Darker enabled but Display Over Other Apps permission is missing")
+            DarkerOverlayService.fadeOutAndStop(appContext)
         }
     }
 
@@ -165,32 +182,21 @@ class DarkerDimmerController(
         }
     }
 
-    fun isAccessibilityEnabledInSettings(): Boolean {
-        val flat = Settings.Secure.getString(
-            appContext.contentResolver,
-            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-        ) ?: return false
-        val target = ComponentName(appContext, DarkerAccessibilityService::class.java).flattenToString()
-        return flat.split(':').any { it.equals(target, ignoreCase = true) }
-    }
-
-    private fun resolveBackend(enabled: Boolean): DarkerActiveBackend {
-        if (!enabled) return DarkerActiveBackend.NONE
-        return when {
-            DarkerAccessibilityService.isConnected.value -> DarkerActiveBackend.ACCESSIBILITY_FULL
-            HyperOsHelper.canDrawOverlays(appContext) -> DarkerActiveBackend.OVERLAY_FALLBACK
-            else -> DarkerActiveBackend.NEEDS_PERMISSION
-        }
+    private fun resolveStatus(cfg: DarkerConfig, canOverlay: Boolean): DarkerStatus = when {
+        !canOverlay -> DarkerStatus.NEEDS_OVERLAY_PERMISSION
+        !cfg.enabled -> DarkerStatus.OFF
+        cfg.paused -> DarkerStatus.PAUSED
+        else -> DarkerStatus.ACTIVE
     }
 
     private fun buildUiState(cfg: DarkerConfig, note: String?): DarkerUiState {
+        val canOverlay = HyperOsHelper.canDrawOverlays(appContext)
         return DarkerUiState(
             config = cfg,
-            accessibilityEnabledInSettings = isAccessibilityEnabledInSettings(),
-            accessibilityServiceConnected = DarkerAccessibilityService.isConnected.value,
-            canDrawOverlays = HyperOsHelper.canDrawOverlays(appContext),
+            canDrawOverlays = canOverlay,
+            hasNotificationPermission = HyperOsHelper.hasNotificationPermission(appContext),
             batteryUnrestricted = HyperOsHelper.isIgnoringBatteryOptimizations(appContext),
-            activeBackend = resolveBackend(cfg.enabled),
+            status = resolveStatus(cfg, canOverlay),
             statusNote = note,
         )
     }

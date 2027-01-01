@@ -43,25 +43,12 @@
         </activity>
 
         <service
-            android:name=".darker.DarkerAccessibilityService"
-            android:exported="false"
-            android:label="@string/darker_a11y_label"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/darker_accessibility_config" />
-        </service>
-
-        <service
             android:name=".darker.DarkerOverlayService"
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Screen dimmer overlay and self-healing monitor" />
+                android:value="Screen dimmer overlay with ongoing notification controls" />
         </service>
 
         <service

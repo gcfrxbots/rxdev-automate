@@ -45,7 +45,7 @@ class DarkerScheduleReceiver : BroadcastReceiver() {
                 val latest = prefs.load()
                 if (latest.enabled) {
                     app?.darkerController?.applyCurrentState()
-                        ?: DarkerOverlayService.startOverlayFallback(appCtx, latest.dimPercent)
+                        ?: DarkerOverlayService.applyState(appCtx, latest.dimPercent, latest.paused, animate = true)
                 }
             }
 
@@ -53,8 +53,8 @@ class DarkerScheduleReceiver : BroadcastReceiver() {
                 if (!cfg.scheduleEnabled) return
                 Log.i(TAG, "Schedule start fired — enabling Darker (${cfg.dimPercent}%)")
                 app?.darkerController?.setEnabled(true) ?: run {
-                    prefs.update { it.copy(enabled = true) }
-                    DarkerOverlayService.startOverlayFallback(appCtx, cfg.dimPercent)
+                    prefs.update { it.copy(enabled = true, paused = false) }
+                    DarkerOverlayService.applyState(appCtx, cfg.dimPercent, paused = false, animate = true)
                 }
                 scheduleNextAlarms(appCtx, prefs.load())
             }
@@ -63,8 +63,8 @@ class DarkerScheduleReceiver : BroadcastReceiver() {
                 if (!cfg.scheduleEnabled) return
                 Log.i(TAG, "Schedule stop fired — disabling Darker")
                 app?.darkerController?.setEnabled(false) ?: run {
-                    prefs.update { it.copy(enabled = false) }
-                    DarkerOverlayService.stop(appCtx)
+                    prefs.update { it.copy(enabled = false, paused = false) }
+                    DarkerOverlayService.fadeOutAndStop(appCtx)
                 }
                 scheduleNextAlarms(appCtx, prefs.load())
             }
