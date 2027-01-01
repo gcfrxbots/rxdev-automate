@@ -3,7 +3,7 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:gravity="center_vertical"
-    android:minHeight="52dp"
+    android:minHeight="46dp"
     android:orientation="horizontal"
     android:paddingTop="4dp"
     android:paddingBottom="4dp">
@@ -44,35 +44,35 @@
 
         <ImageView
             android:id="@+id/btn_darker_down"
-            android:layout_width="58dp"
-            android:layout_height="44dp"
+            android:layout_width="48dp"
+            android:layout_height="38dp"
             android:background="@drawable/bg_notif_control_btn"
             android:contentDescription="Darker (-10%)"
-            android:paddingHorizontal="8dp"
-            android:paddingVertical="7dp"
+            android:paddingHorizontal="7dp"
+            android:paddingVertical="6dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_notif_arrow_down" />
 
         <ImageView
             android:id="@+id/btn_darker_up"
-            android:layout_width="58dp"
-            android:layout_height="44dp"
-            android:layout_marginStart="8dp"
+            android:layout_width="48dp"
+            android:layout_height="38dp"
+            android:layout_marginStart="6dp"
             android:background="@drawable/bg_notif_control_btn"
             android:contentDescription="Brighter (+10%)"
-            android:paddingHorizontal="8dp"
-            android:paddingVertical="7dp"
+            android:paddingHorizontal="7dp"
+            android:paddingVertical="6dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_notif_arrow_up" />
 
         <ImageView
             android:id="@+id/btn_darker_pause"
-            android:layout_width="48dp"
-            android:layout_height="44dp"
-            android:layout_marginStart="8dp"
+            android:layout_width="42dp"
+            android:layout_height="38dp"
+            android:layout_marginStart="6dp"
             android:background="@drawable/bg_notif_control_btn"
             android:contentDescription="Pause"
-            android:padding="9dp"
+            android:padding="8dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_notif_pause" />
     </LinearLayout>
@@ -87,22 +87,22 @@
 
         <ImageView
             android:id="@+id/btn_darker_resume"
-            android:layout_width="54dp"
-            android:layout_height="44dp"
+            android:layout_width="46dp"
+            android:layout_height="38dp"
             android:background="@drawable/bg_notif_control_btn"
             android:contentDescription="Resume"
-            android:padding="9dp"
+            android:padding="8dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_notif_play" />
 
         <ImageView
             android:id="@+id/btn_darker_off"
-            android:layout_width="48dp"
-            android:layout_height="44dp"
-            android:layout_marginStart="8dp"
+            android:layout_width="42dp"
+            android:layout_height="38dp"
+            android:layout_marginStart="6dp"
             android:background="@drawable/bg_notif_control_btn"
             android:contentDescription="Turn off"
-            android:padding="10dp"
+            android:padding="9dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_notif_close" />
     </LinearLayout>
