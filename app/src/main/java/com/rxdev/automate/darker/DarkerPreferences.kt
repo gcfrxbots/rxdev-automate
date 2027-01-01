@@ -18,7 +18,7 @@ data class DarkerConfig(
 
 object DarkerMath {
     const val MIN_DIM_PERCENT = 20
-    const val MAX_DIM_PERCENT = 60
+    const val MAX_DIM_PERCENT = 80
     const val DEFAULT_DIM_PERCENT = 40
     const val STEP_DIM_PERCENT = 10
 
