@@ -85,6 +85,14 @@ object HyperOsHelper {
         openAppDetails(context)
     }
 
+    fun openAccessibilitySettings(context: Context) {
+        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (tryStart(context, intent)) return
+        openAppDetails(context)
+    }
+
     fun openXiaomiAutostartSettings(context: Context) {
         val candidates = listOf(
             Intent().apply {

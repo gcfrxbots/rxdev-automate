@@ -57,6 +57,12 @@ class DarkerOverlayService : Service() {
                 mainHandler.post {
                     val cfg = DarkerPreferences(this@DarkerOverlayService).load()
                     if (!cfg.enabled || cfg.paused) return@post
+                    if (DarkerAccessibilityService.isConnected.value) {
+                        cancelFade()
+                        removeOverlayViewImmediate()
+                        DarkerAccessibilityService.verifyAttachedNow()
+                        return@post
+                    }
                     if (!HyperOsHelper.canDrawOverlays(this@DarkerOverlayService)) return@post
                     val view = overlayView
                     if (view == null || !view.isAttachedToWindow) {
@@ -66,7 +72,7 @@ class DarkerOverlayService : Service() {
                             durationMs = FADE_IN_DURATION_MS,
                         )
                         (application as? AutomateApplication)?.darkerController?.notifyReattached()
-                        Log.i(TAG, "Self-healed Darker overlay (${cfg.dimPercent}%)")
+                        Log.i(TAG, "Self-healed Darker fallback overlay (${cfg.dimPercent}%)")
                     }
                 }
             }
@@ -217,6 +223,14 @@ class DarkerOverlayService : Service() {
     private fun applyOverlayState(dimPercent: Int, paused: Boolean, animate: Boolean) {
         mainHandler.post {
             pendingStopAfterFade = false
+            if (DarkerAccessibilityService.isConnected.value) {
+                // Full-screen Accessibility overlay handles lock screen, status bar, nav bar, and shade.
+                cancelFade()
+                removeOverlayViewImmediate()
+                DarkerAccessibilityService.applyState(dimPercent, paused, animate)
+                return@post
+            }
+
             if (paused) {
                 val view = overlayView
                 if (view == null || !view.isAttachedToWindow) {
@@ -265,6 +279,18 @@ class DarkerOverlayService : Service() {
     private fun fadeOutAndStopSelf() {
         mainHandler.post {
             pendingStopAfterFade = true
+            if (DarkerAccessibilityService.isConnected.value) {
+                cancelFade()
+                removeOverlayViewImmediate()
+                DarkerAccessibilityService.fadeOutAndHide {
+                    mainHandler.post {
+                        if (pendingStopAfterFade) {
+                            stopImmediate()
+                        }
+                    }
+                }
+                return@post
+            }
             val view = overlayView
             if (view == null || !view.isAttachedToWindow || currentEffectiveAlpha <= 0.005f) {
                 stopImmediate()
@@ -414,6 +440,7 @@ class DarkerOverlayService : Service() {
             alpha = windowAlpha
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                fitInsetsTypes = 0
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
@@ -529,10 +556,10 @@ class DarkerOverlayService : Service() {
         private const val NOTIFICATION_ID = 7101
 
         private const val DEFAULT_SAFE_WINDOW_ALPHA = 0.65f
-        private const val FADE_IN_DURATION_MS = 420L
-        private const val FADE_OUT_DURATION_MS = 340L
-        private const val FADE_PAUSE_DURATION_MS = 320L
-        private const val FADE_STEP_DURATION_MS = 260L
+        private const val FADE_IN_DURATION_MS = 3000L
+        private const val FADE_OUT_DURATION_MS = 1200L
+        private const val FADE_PAUSE_DURATION_MS = 900L
+        private const val FADE_STEP_DURATION_MS = 850L
         private val FADE_INTERPOLATOR = PathInterpolator(0.25f, 0.1f, 0.25f, 1.0f)
 
         const val ACTION_APPLY_STATE = "com.rxdev.automate.action.DARKER_APPLY_STATE"
