@@ -398,6 +398,7 @@ private fun RxDevAutomateApp(
                             onAddTile = {
                                 HyperOsHelper.requestAddDarkerTile(context) { msg -> tileNote = msg }
                             },
+                            onOpenAccessibility = { HyperOsHelper.openAccessibilitySettings(context) },
                             onOpenOverlay = { HyperOsHelper.openOverlaySettings(context) },
                             onRequestNotifications = {
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -434,6 +435,7 @@ private fun RxDevAutomateApp(
                             onOpenHyperOsAutostart = { HyperOsHelper.openXiaomiAutostartSettings(context) },
                             onOpenHyperOsPopups = { HyperOsHelper.openXiaomiOtherPermissions(context) },
                             onOpenOverlay = { HyperOsHelper.openOverlaySettings(context) },
+                            onOpenAccessibility = { HyperOsHelper.openAccessibilitySettings(context) },
                             onOpenAppInfo = { HyperOsHelper.openAppDetails(context) },
                             onToggleAutoCheck = { updateManager.setAutoCheckEnabled(it) },
                             onSelectBranch = { branch -> scope.launch { updateManager.setBranch(branch) } },
@@ -540,7 +542,7 @@ private fun AutomationsTab(
                             color = ParchmentText,
                         )
                         Text(
-                            "Screen dimmer • 20%–60% smooth fade",
+                            "Full-screen dimmer • lock screen, bars & 3s fade",
                             style = MaterialTheme.typography.bodySmall,
                             color = MapInkMuted,
                         )
@@ -624,6 +626,7 @@ private fun DarkerDetailScreen(
     onPickStartTime: () -> Unit,
     onPickEndTime: () -> Unit,
     onAddTile: () -> Unit,
+    onOpenAccessibility: () -> Unit,
     onOpenOverlay: () -> Unit,
     onRequestNotifications: () -> Unit,
     onOpenBattery: () -> Unit,
@@ -634,10 +637,15 @@ private fun DarkerDetailScreen(
     var lastHapticPreset by remember { mutableIntStateOf(cfg.dimPercent / 10) }
 
     val statusText = when (state.status) {
-        DarkerStatus.ACTIVE -> "Active • ${cfg.dimPercent}% filter"
+        DarkerStatus.ACTIVE_FULL_SCREEN -> "Full screen active • ${cfg.dimPercent}% (incl. lock screen & bars)"
+        DarkerStatus.ACTIVE_STANDARD_OVERLAY -> "Standard overlay • ${cfg.dimPercent}% (enable Accessibility for bars)"
         DarkerStatus.PAUSED -> "Paused • tap Resume or use notification"
-        DarkerStatus.NEEDS_OVERLAY_PERMISSION -> "Grant Display Over Other Apps below"
-        DarkerStatus.OFF -> "Ready • smooth fade overlay (no Accessibility needed)"
+        DarkerStatus.NEEDS_PERMISSION -> "Enable Accessibility or Display Over Other Apps below"
+        DarkerStatus.OFF -> if (state.accessibilityServiceConnected) {
+            "Ready • full-screen mode (3s fade to darker)"
+        } else {
+            "Ready • enable Accessibility for lock screen & bars"
+        }
     }
 
     LazyColumn(
@@ -799,7 +807,7 @@ private fun DarkerDetailScreen(
                     Text(
                         state.statusNote,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (state.status == DarkerStatus.NEEDS_OVERLAY_PERMISSION) WaxCrimson else BrassBright,
+                        color = if (state.status == DarkerStatus.NEEDS_PERMISSION) WaxCrimson else BrassBright,
                     )
                 }
                 if (cfg.reattachCount > 0) {
@@ -919,14 +927,25 @@ private fun DarkerDetailScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "Uses Android's overlay permission directly (no Accessibility Service needed) with automatic re-attach on screen wake and ongoing shade controls.",
+                    "Accessibility Overlay covers the lock screen, status bar, nav bar, and notification shade edge-to-edge with a slow 3-second fade to darker. Overlay permission provides instant fallback if HyperOS ever pauses Accessibility.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MapInkMuted,
                 )
                 Spacer(Modifier.height(10.dp))
                 SettingActionRow(
-                    title = "Display Over Other Apps (Required)",
-                    subtitle = "Draws the smooth touch-through dimming filter",
+                    title = "Accessibility Service (Full Screen)",
+                    subtitle = "Dims lock screen, status bar, nav bar, and notification shade",
+                    badge = when {
+                        state.accessibilityServiceConnected -> "Connected"
+                        state.accessibilityNeedsRebind -> "Reconnect"
+                        else -> "Enable"
+                    },
+                    ok = state.accessibilityServiceConnected,
+                    onClick = onOpenAccessibility,
+                )
+                SettingActionRow(
+                    title = "Display Over Other Apps (Instant Fallback)",
+                    subtitle = "Keeps dimming working even if HyperOS pauses Accessibility",
                     badge = if (state.canDrawOverlays) "OK" else "Enable",
                     ok = state.canDrawOverlays,
                     onClick = onOpenOverlay,
@@ -966,6 +985,7 @@ private fun SettingsTab(
     onOpenHyperOsAutostart: () -> Unit,
     onOpenHyperOsPopups: () -> Unit,
     onOpenOverlay: () -> Unit,
+    onOpenAccessibility: () -> Unit,
     onOpenAppInfo: () -> Unit,
     onToggleAutoCheck: (Boolean) -> Unit,
     onSelectBranch: (String) -> Unit,
@@ -1044,8 +1064,19 @@ private fun SettingsTab(
                     )
                 }
                 SettingActionRow(
-                    title = "Display Over Other Apps",
-                    badge = if (darkerState.canDrawOverlays) "OK" else "Required",
+                    title = "Accessibility Service (Darker)",
+                    subtitle = "Dims lock screen, status bar, nav bar, and shade",
+                    badge = when {
+                        darkerState.accessibilityServiceConnected -> "Connected"
+                        darkerState.accessibilityNeedsRebind -> "Reconnect"
+                        else -> "Enable"
+                    },
+                    ok = darkerState.accessibilityServiceConnected,
+                    onClick = onOpenAccessibility,
+                )
+                SettingActionRow(
+                    title = "Display Over Other Apps (Fallback)",
+                    badge = if (darkerState.canDrawOverlays) "OK" else "Optional",
                     ok = darkerState.canDrawOverlays,
                     onClick = onOpenOverlay,
                 )

@@ -1,13 +1,13 @@
 {
     "schemaVersion":  1,
     "repo":  "gcfrxbots/rxdev-automate",
-    "branch":  "main",
-    "updatedAtUtc":  "2027-01-01T17:35:55Z",
-    "versionCode":  2,
-    "versionName":  "1.1.0",
+    "branch":  "dev",
+    "updatedAtUtc":  "2027-01-01T17:49:54Z",
+    "versionCode":  3,
+    "versionName":  "1.2.0",
     "file":  "rxdev-automate.apk",
-    "downloadUrl":  "https://raw.githubusercontent.com/gcfrxbots/rxdev-automate/main/Releases/rxdev-automate.apk",
-    "sha256":  "53abe31536069f8ac98fccd98b071a3a2c13c29fee931cc6a7f4daaae354e18e",
-    "sizeBytes":  11683306,
-    "notes":  "Darker standalone overlay (no Accessibility), smooth fades, ongoing Pause/-10%/+10% notification"
+    "downloadUrl":  "https://raw.githubusercontent.com/gcfrxbots/rxdev-automate/dev/Releases/rxdev-automate.apk",
+    "sha256":  "0896e562760a2ccd071c2b424ec07fbf04a148f1da1616e6d4f90eb383d73cea",
+    "sizeBytes":  11684846,
+    "notes":  "Full-screen Darker (lock screen, status bar, nav bar, shade) with 3-second fade to darker + ongoing controls"
 }

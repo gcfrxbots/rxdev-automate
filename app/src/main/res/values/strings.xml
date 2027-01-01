@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">RxDev Automate</string>
+    <string name="darker_a11y_label">RxDev Automate Darker</string>
+    <string name="darker_a11y_description">Dims the entire screen including the lock screen, status bar, navigation bar, and notification shade.</string>
 </resources>
