@@ -260,3 +260,44 @@ fun ShieldCrestIcon(
         drawLine(tint, Offset(w * 0.46f, h * 0.60f), Offset(w * 0.65f, h * 0.39f), strokeWidth = sw * 0.9f, cap = StrokeCap.Round)
     }
 }
+
+@Composable
+fun HourglassWavesIcon(
+    modifier: Modifier = Modifier,
+    tint: Color = BrassBright,
+    waveTint: Color = SeafoamTeal,
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val sw = size.minDimension * 0.08f
+        val stroke = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+
+        // Top & bottom brass caps
+        drawLine(tint, Offset(w * 0.24f, h * 0.16f), Offset(w * 0.76f, h * 0.16f), strokeWidth = sw * 1.1f, cap = StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.24f, h * 0.84f), Offset(w * 0.76f, h * 0.84f), strokeWidth = sw * 1.1f, cap = StrokeCap.Round)
+
+        // Hourglass bulbs
+        val glass = Path().apply {
+            moveTo(w * 0.28f, h * 0.16f)
+            lineTo(w * 0.72f, h * 0.16f)
+            cubicTo(w * 0.72f, h * 0.40f, w * 0.56f, h * 0.46f, w * 0.50f, h * 0.50f)
+            cubicTo(w * 0.56f, h * 0.54f, w * 0.72f, h * 0.60f, w * 0.72f, h * 0.84f)
+            lineTo(w * 0.28f, h * 0.84f)
+            cubicTo(w * 0.28f, h * 0.60f, w * 0.44f, h * 0.54f, w * 0.50f, h * 0.50f)
+            cubicTo(w * 0.44f, h * 0.46f, w * 0.28f, h * 0.40f, w * 0.28f, h * 0.16f)
+            close()
+        }
+        drawPath(glass, color = tint, style = stroke)
+
+        // Gentle seafoam tide inside bottom bulb
+        val sand = Path().apply {
+            moveTo(w * 0.35f, h * 0.78f)
+            cubicTo(w * 0.44f, h * 0.69f, w * 0.56f, h * 0.76f, w * 0.65f, h * 0.70f)
+            lineTo(w * 0.67f, h * 0.80f)
+            lineTo(w * 0.33f, h * 0.80f)
+            close()
+        }
+        drawPath(sand, color = waveTint.copy(alpha = 0.75f))
+    }
+}

@@ -102,6 +102,8 @@ import com.rxdev.automate.AutomateApplication
 import com.rxdev.automate.darker.DarkerDimmerController
 import com.rxdev.automate.darker.DarkerMath
 import com.rxdev.automate.darker.DarkerStatus
+import com.rxdev.automate.blocker.AppBlockerController
+import com.rxdev.automate.blocker.AppBlockerUiState
 import com.rxdev.automate.darker.DarkerUiState
 import com.rxdev.automate.system.HyperOsHelper
 import com.rxdev.automate.update.AutomateUpdateUiState
@@ -112,7 +114,7 @@ import java.util.Date
 import kotlin.math.roundToInt
 
 private enum class MainTab { AUTOMATIONS, SETTINGS }
-private enum class AutomationDetail { NONE, DARKER }
+private enum class AutomationDetail { NONE, DARKER, APP_BLOCKER }
 
 class MainActivity : ComponentActivity() {
     private var openDarkerTrigger by mutableStateOf(false)
@@ -129,6 +131,7 @@ class MainActivity : ComponentActivity() {
                     externalOpenDarker = openDarkerTrigger,
                     onConsumeExternalOpenDarker = { openDarkerTrigger = false },
                     darkerController = app.darkerController,
+                    appBlockerController = app.appBlockerController,
                     updateManager = app.updateManager,
                 )
             }
@@ -162,11 +165,13 @@ private fun RxDevAutomateApp(
     externalOpenDarker: Boolean,
     onConsumeExternalOpenDarker: () -> Unit,
     darkerController: DarkerDimmerController,
+    appBlockerController: AppBlockerController,
     updateManager: UpdateManager,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val darkerState by darkerController.uiState.collectAsStateWithLifecycle()
+    val blockerState by appBlockerController.uiState.collectAsStateWithLifecycle()
     val updateState by updateManager.uiState.collectAsStateWithLifecycle()
 
     var activeTab by remember { mutableStateOf(MainTab.AUTOMATIONS) }
@@ -192,6 +197,7 @@ private fun RxDevAutomateApp(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 darkerController.refreshState()
+                appBlockerController.refreshState()
                 updateManager.refreshPermissionState()
             }
         }
@@ -239,6 +245,7 @@ private fun RxDevAutomateApp(
                             Text(
                                 text = when (activeDetail) {
                                     AutomationDetail.DARKER -> "Darker"
+                                    AutomationDetail.APP_BLOCKER -> "App Blocker"
                                     AutomationDetail.NONE -> if (activeTab == MainTab.AUTOMATIONS) "RxDev Automate" else "Settings"
                                 },
                                 fontFamily = FontFamily.Serif,
@@ -250,6 +257,7 @@ private fun RxDevAutomateApp(
                             Text(
                                 text = when (activeDetail) {
                                     AutomationDetail.DARKER -> "Screen dimmer & Quick Settings tile"
+                                    AutomationDetail.APP_BLOCKER -> "Breath pause & Clairvoyance quest scroll"
                                     AutomationDetail.NONE -> if (activeTab == MainTab.AUTOMATIONS) "Personal automations" else "System, HyperOS & updates"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
@@ -414,10 +422,25 @@ private fun RxDevAutomateApp(
                         )
                     }
 
+                    detail == AutomationDetail.APP_BLOCKER -> {
+                        AppBlockerDetailScreen(
+                            state = blockerState,
+                            controller = appBlockerController,
+                            isHyperOs = isHyperOs,
+                            onOpenAccessibility = { HyperOsHelper.openAccessibilitySettings(context) },
+                            onOpenHyperOsPopups = { HyperOsHelper.openXiaomiOtherPermissions(context) },
+                            onOpenHyperOsAutostart = { HyperOsHelper.openXiaomiAutostartSettings(context) },
+                            onOpenBattery = { HyperOsHelper.requestIgnoreBatteryOptimizations(context) },
+                            onOpenHyperOsBattery = { HyperOsHelper.openXiaomiBatterySettings(context) },
+                        )
+                    }
+
                     tab == MainTab.AUTOMATIONS -> {
                         AutomationsTab(
                             darkerState = darkerState,
+                            blockerState = blockerState,
                             onOpenDarker = { activeDetail = AutomationDetail.DARKER },
+                            onOpenAppBlocker = { activeDetail = AutomationDetail.APP_BLOCKER },
                         )
                     }
 
@@ -453,9 +476,12 @@ private fun RxDevAutomateApp(
 @Composable
 private fun AutomationsTab(
     darkerState: DarkerUiState,
+    blockerState: AppBlockerUiState,
     onOpenDarker: () -> Unit,
+    onOpenAppBlocker: () -> Unit,
 ) {
-    val activeCount = if (darkerState.config.enabled) 1 else 0
+    val activeCount = (if (darkerState.config.enabled) 1 else 0) +
+        (if (blockerState.config.enabled) 1 else 0)
 
     LazyColumn(
         modifier = Modifier
@@ -572,6 +598,78 @@ private fun AutomationsTab(
                             darkerState.config.enabled -> BrassContainer
                             else -> HullElevated
                         },
+                    )
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = BrassGold,
+                    )
+                }
+            }
+        }
+
+        // App Blocker Automation Card
+        item {
+            PirateCard(
+                borderColor = if (blockerState.config.enabled) BrassGold else HullBorder,
+                showRivets = true,
+                onClick = onOpenAppBlocker,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                Brush.verticalGradient(
+                                    if (blockerState.config.enabled) listOf(Color(0xFF173D4A), Color(0xFF0E2630))
+                                    else listOf(HullElevated, HullCardBottom),
+                                ),
+                            )
+                            .border(
+                                1.dp,
+                                if (blockerState.config.enabled) SeafoamTeal.copy(alpha = 0.7f) else HullBorder,
+                                RoundedCornerShape(14.dp),
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        HourglassWavesIcon(
+                            modifier = Modifier.size(32.dp),
+                            tint = if (blockerState.config.enabled) BrassBright else MapInkMuted,
+                            waveTint = if (blockerState.config.enabled) SeafoamTeal else MapInkMuted.copy(alpha = 0.6f),
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "App Blocker",
+                            fontFamily = FontFamily.Serif,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp,
+                            color = ParchmentText,
+                        )
+                        Text(
+                            "Breath pause • ${blockerState.config.pauseSeconds}s • Clairvoyance scroll",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MapInkMuted,
+                        )
+                        if (blockerState.config.blockedPackages.isNotEmpty()) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                "${blockerState.config.blockedPackages.size} app(s) selected",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = SeafoamTeal,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    PiratePill(
+                        label = if (blockerState.config.enabled) "ON" else "Off",
+                        textColor = if (blockerState.config.enabled) BrassBright else MapInkMuted,
+                        bgColor = if (blockerState.config.enabled) BrassContainer else HullElevated,
                     )
                     Icon(
                         Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -1286,7 +1384,7 @@ private fun SettingsTab(
 }
 
 @Composable
-private fun SectionTitle(text: String) {
+internal fun SectionTitle(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelSmall,
@@ -1298,7 +1396,7 @@ private fun SectionTitle(text: String) {
 }
 
 @Composable
-private fun PirateCard(
+internal fun PirateCard(
     borderColor: Color = HullBorder,
     showRivets: Boolean = false,
     onClick: (() -> Unit)? = null,
@@ -1353,7 +1451,7 @@ private fun PirateCard(
 }
 
 @Composable
-private fun PiratePill(label: String, textColor: Color, bgColor: Color) {
+internal fun PiratePill(label: String, textColor: Color, bgColor: Color) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
@@ -1365,7 +1463,7 @@ private fun PiratePill(label: String, textColor: Color, bgColor: Color) {
 }
 
 @Composable
-private fun SettingActionRow(
+internal fun SettingActionRow(
     title: String,
     subtitle: String? = null,
     badge: String,
@@ -1397,7 +1495,7 @@ private fun SettingActionRow(
 }
 
 @Composable
-private fun pirateChipColors() = FilterChipDefaults.filterChipColors(
+internal fun pirateChipColors() = FilterChipDefaults.filterChipColors(
     selectedContainerColor = BrassGold,
     selectedLabelColor = SeaDeep,
     containerColor = HullElevated,

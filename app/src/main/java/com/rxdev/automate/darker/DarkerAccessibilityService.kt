@@ -26,6 +26,8 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.animation.PathInterpolator
 import androidx.core.content.ContextCompat
 import com.rxdev.automate.AutomateApplication
+import com.rxdev.automate.blocker.AppBlockerEngine
+import com.rxdev.automate.blocker.AppBlockerPauseActivity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,6 +46,12 @@ class DarkerAccessibilityService : AccessibilityService() {
     private var windowManager: WindowManager? = null
     private var displayManager: DisplayManager? = null
     private var overlayView: View? = null
+    private var blockerShieldView: View? = null
+    private var blockerShieldTimeoutRunnable: Runnable? = null
+    private var pendingBlockerPackage: String? = null
+    private var pendingBlockerLabel: String? = null
+    private var pendingBlockerSeconds: Int = 8
+    private var pendingBlockerOpens: Int = 1
     private var currentAlpha: Float = 0f
     private var fadeAnimator: ValueAnimator? = null
     private var receiverRegistered: Boolean = false
@@ -54,7 +62,10 @@ class DarkerAccessibilityService : AccessibilityService() {
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent?) {
             val action = intent?.action ?: return
-            if (action == Intent.ACTION_SCREEN_ON || action == Intent.ACTION_USER_PRESENT) {
+            if (action == Intent.ACTION_SCREEN_OFF) {
+                (application as? AutomateApplication)?.appBlockerController?.onScreenOff()
+                mainHandler.post { dismissBlockerShieldInternal() }
+            } else if (action == Intent.ACTION_SCREEN_ON || action == Intent.ACTION_USER_PRESENT) {
                 mainHandler.post { verifyFullScreenCoverage(fromSelfHeal = true, forceLayoutRefresh = true) }
             }
         }
@@ -83,7 +94,19 @@ class DarkerAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        val cfg = (application as? AutomateApplication)?.darkerPreferences?.load() ?: return
+        val app = application as? AutomateApplication ?: return
+
+        // 1. App Blocker instant interception (runs purely on TYPE_WINDOW_STATE_CHANGED for ~0% battery cost).
+        val pkg = event.packageName?.toString().orEmpty()
+        val cls = event.className?.toString()
+        if (pkg.isNotEmpty() && app.appBlockerController.onWindowStateChanged(pkg, cls) == AppBlockerEngine.InterceptionAction.BLOCK) {
+            val (pauseSec, opensToday) = app.appBlockerController.recordBlockedOpen(pkg)
+            val label = app.appBlockerController.getAppLabel(pkg)
+            mainHandler.post { triggerBlockerInterception(pkg, label, pauseSec, opensToday) }
+        }
+
+        // 2. Darker full-screen dimmer geometry self-healing.
+        val cfg = app.darkerPreferences.load()
         if (!cfg.enabled || cfg.paused) return
 
         val view = overlayView
@@ -93,7 +116,7 @@ class DarkerAccessibilityService : AccessibilityService() {
         }
 
         val now = SystemClock.elapsedRealtime()
-        val isSystemUi = event.packageName?.toString() == SYSTEM_UI_PACKAGE
+        val isSystemUi = pkg == SYSTEM_UI_PACKAGE
         if (now - lastGeometryHealMs >= EVENT_CHECK_THROTTLE_MS || isSystemUi) {
             mainHandler.post {
                 verifyFullScreenCoverage(fromSelfHeal = true, forceLayoutRefresh = isSystemUi)
@@ -122,6 +145,7 @@ class DarkerAccessibilityService : AccessibilityService() {
 
     private fun teardown() {
         cancelFade()
+        dismissBlockerShieldInternal()
         removeOverlayViewImmediate()
         unregisterScreenReceiver()
         unregisterDisplayListener()
@@ -132,9 +156,90 @@ class DarkerAccessibilityService : AccessibilityService() {
         (application as? AutomateApplication)?.darkerController?.onServiceStateChanged()
     }
 
+    private fun triggerBlockerInterception(pkg: String, label: String, pauseSec: Int, opensToday: Int) {
+        pendingBlockerPackage = pkg
+        pendingBlockerLabel = label
+        pendingBlockerSeconds = pauseSec
+        pendingBlockerOpens = opensToday
+
+        // Frame-0 opaque shield so the blocked app never flashes while the pause Activity comes up.
+        showBlockerShieldInternal()
+        launchPauseActivity(pkg, label, pauseSec, opensToday)
+
+        blockerShieldTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        val fallback = Runnable {
+            blockerShieldTimeoutRunnable = null
+            if (blockerShieldView != null) {
+                // If HyperOS blocked background activity launch, push Home and retry once.
+                performGlobalAction(GLOBAL_ACTION_HOME)
+                val retryPkg = pendingBlockerPackage ?: return@Runnable
+                val retryLabel = pendingBlockerLabel ?: retryPkg
+                launchPauseActivity(retryPkg, retryLabel, pendingBlockerSeconds, pendingBlockerOpens)
+                mainHandler.postDelayed({ dismissBlockerShieldInternal() }, 1200L)
+            }
+        }
+        blockerShieldTimeoutRunnable = fallback
+        mainHandler.postDelayed(fallback, BLOCKER_SHIELD_TIMEOUT_MS)
+    }
+
+    private fun launchPauseActivity(pkg: String, label: String, pauseSec: Int, opensToday: Int) {
+        val intent = Intent(this, AppBlockerPauseActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra(AppBlockerPauseActivity.EXTRA_TARGET_PACKAGE, pkg)
+            putExtra(AppBlockerPauseActivity.EXTRA_TARGET_LABEL, label)
+            putExtra(AppBlockerPauseActivity.EXTRA_PAUSE_SECONDS, pauseSec)
+            putExtra(AppBlockerPauseActivity.EXTRA_OPENS_TODAY, opensToday)
+        }
+        runCatching { startActivity(intent) }
+            .onFailure { err -> Log.w(TAG, "Failed to launch AppBlockerPauseActivity: ${err.message}") }
+    }
+
+    private fun showBlockerShieldInternal() {
+        val wm = windowManager ?: getSystemService(WindowManager::class.java).also { windowManager = it } ?: return
+        if (blockerShieldView?.isAttachedToWindow == true) return
+        val view = View(this).apply {
+            setBackgroundColor(Color.parseColor("#FF06101B"))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        val (fullW, fullH) = getPhysicalDisplayBounds()
+        val lp = WindowManager.LayoutParams(
+            if (fullW > 0) fullW else WindowManager.LayoutParams.MATCH_PARENT,
+            if (fullH > 0) fullH else WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS,
+            PixelFormat.OPAQUE,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                fitInsetsTypes = 0
+                fitInsetsSides = 0
+                isFitInsetsIgnoringVisibility = true
+            }
+        }
+        val ok = runCatching {
+            wm.addView(view, lp)
+            true
+        }.getOrDefault(false)
+        if (ok) {
+            blockerShieldView = view
+        }
+    }
+
+    private fun dismissBlockerShieldInternal() {
+        blockerShieldTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        blockerShieldTimeoutRunnable = null
+        val view = blockerShieldView ?: return
+        blockerShieldView = null
+        runCatching { windowManager?.removeViewImmediate(view) }
+    }
+
     private fun registerScreenReceiver() {
         if (receiverRegistered) return
         val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_USER_PRESENT)
         }
@@ -476,6 +581,7 @@ class DarkerAccessibilityService : AccessibilityService() {
         private const val EVENT_CHECK_THROTTLE_MS = 1500L
         private const val LAYOUT_HEAL_THROTTLE_MS = 2000L
         private const val LAYOUT_REFRESH_INTERVAL_MS = 30_000L
+        private const val BLOCKER_SHIELD_TIMEOUT_MS = 1500L
         private val FADE_INTERPOLATOR = PathInterpolator(0.25f, 0.1f, 0.25f, 1.0f)
 
         @Volatile
@@ -505,6 +611,13 @@ class DarkerAccessibilityService : AccessibilityService() {
             val svc = instance ?: return
             svc.mainHandler.post {
                 svc.verifyFullScreenCoverage(fromSelfHeal = true, forceLayoutRefresh = true)
+            }
+        }
+
+        fun dismissBlockerShield() {
+            val svc = instance ?: return
+            svc.mainHandler.post {
+                svc.dismissBlockerShieldInternal()
             }
         }
     }
