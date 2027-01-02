@@ -34,6 +34,7 @@ data class BlockerQuestSnapshot(
 )
 
 object ClairvoyanceQuestBridge {
+    const val MAX_DISPLAY_QUESTS = 8
     private const val TAG = "CvQuestBridge"
     const val CLAIRVOYANCE_PACKAGE = "com.rxdev.clairvoyance"
     private const val CLAIRVOYANCE_MAIN_ACTIVITY = "com.rxdev.clairvoyance.ClairvoyanceMainActivity"
@@ -73,11 +74,12 @@ object ClairvoyanceQuestBridge {
                 )
             } else {
                 val dto = json.decodeFromString<QuestSnapshotPayload>(raw)
+                val maxUpNext = if (dto.activeQuest != null) MAX_DISPLAY_QUESTS - 1 else MAX_DISPLAY_QUESTS
                 BlockerQuestSnapshot(
                     available = true,
                     installed = true,
                     activeQuest = dto.activeQuest,
-                    topQuests = dto.topQuests.take(5),
+                    topQuests = dto.topQuests.take(maxUpNext),
                 )
             }
         }.onFailure { err ->

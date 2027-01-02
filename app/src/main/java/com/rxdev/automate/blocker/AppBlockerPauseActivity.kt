@@ -94,7 +94,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.sin
+
+private sealed interface PauseExitAction {
+    data class OpenQuest(val quest: BlockerQuestItem) : PauseExitAction
+    data object ContinueToApp : PauseExitAction
+    data object CloseApp : PauseExitAction
+}
 
 private val ScrollPaperLight = Color(0xFFF3E4C2)
 private val ScrollPaperMid = Color(0xFFE5CE9F)
@@ -195,35 +202,44 @@ private fun PauseScreenContent(
     onContinueToApp: () -> Unit,
     onOpenQuest: (String?) -> Unit,
 ) {
-    // Pressing Back always sends the user back Home rather than bypassing the blocker.
-    BackHandler(enabled = true) { onLeaveApp() }
-
     var remainingSec by remember(pauseSeconds) { mutableIntStateOf(pauseSeconds) }
     val ringProgress = remember { Animatable(0f) }
     var snapshot by remember { mutableStateOf(BlockerQuestSnapshot(installed = true)) }
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    var launchingQuest by remember { mutableStateOf<BlockerQuestItem?>(null) }
-    val launchAnim = remember { Animatable(0f) }
+    var exitAction by remember { mutableStateOf<PauseExitAction?>(null) }
+    val exitAnim = remember { Animatable(0f) }
 
-    val triggerQuestLaunch: (BlockerQuestItem?) -> Unit = { quest ->
-        if (launchingQuest == null) {
+    val triggerExit: (PauseExitAction, () -> Unit) -> Unit = { action, onDone ->
+        if (exitAction == null) {
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            if (quest == null) {
-                onOpenQuest(null)
-            } else {
-                launchingQuest = quest
-                scope.launch {
-                    launchAnim.snapTo(0f)
-                    launchAnim.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing),
-                    )
-                    onOpenQuest(quest.id)
-                }
+            exitAction = action
+            scope.launch {
+                exitAnim.snapTo(0f)
+                exitAnim.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing),
+                )
+                onDone()
             }
         }
+    }
+
+    val triggerQuestLaunch: (BlockerQuestItem?) -> Unit = { quest ->
+        if (quest == null) {
+            if (exitAction == null) {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                onOpenQuest(null)
+            }
+        } else {
+            triggerExit(PauseExitAction.OpenQuest(quest)) { onOpenQuest(quest.id) }
+        }
+    }
+
+    // Pressing Back plays the cute anchor drop animation and returns Home rather than bypassing the blocker.
+    BackHandler(enabled = exitAction == null) {
+        triggerExit(PauseExitAction.CloseApp) { onLeaveApp() }
     }
 
     LaunchedEffect(context) {
@@ -486,36 +502,56 @@ private fun PauseScreenContent(
             Spacer(Modifier.weight(1f))
 
             // Prominent centered daily attempts & time-spent stats pill above the Quest Log scroll
+            val attemptsText = AppBlockerMath.formatAttemptsLabel(opensToday, targetLabel)
+            val attemptsFontSize = when {
+                attemptsText.length <= 28 -> 16.sp
+                attemptsText.length <= 36 -> 14.5.sp
+                attemptsText.length <= 44 -> 13.sp
+                else -> 12.sp
+            }
             Column(
                 modifier = Modifier
-                    .fillMaxWidth(0.92f)
+                    .fillMaxWidth(0.95f)
+                    .graphicsLayer {
+                        val p = exitAnim.value
+                        if (exitAction != null) {
+                            alpha = (1f - p * 1.15f).coerceIn(0f, 1f)
+                            scaleX = 1f - p * 0.08f
+                            scaleY = 1f - p * 0.08f
+                        }
+                    }
                     .clip(RoundedCornerShape(16.dp))
                     .background(SeaAbyss.copy(alpha = 0.62f))
                     .border(1.dp, BrassGold.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    text = AppBlockerMath.formatAttemptsLabel(opensToday, targetLabel),
+                    text = attemptsText,
                     fontFamily = FontFamily.Serif,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp,
+                    fontSize = attemptsFontSize,
                     color = ParchmentText,
                     textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(3.dp))
                 Text(
                     text = AppBlockerMath.formatTimeSpentLabel(timeSpentMs, targetLabel),
-                    fontSize = 13.5.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     color = WaveFoam,
                     textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
 
             Spacer(Modifier.height(14.dp))
 
-            // Compact, centered Pirate Map Quest Scroll sized cleanly for active + 5 quests
+            // Compact, centered Pirate Map Quest Scroll sized cleanly for up to 8 scrollable quests
             PirateQuestScroll(
                 snapshot = snapshot,
                 onTapQuest = triggerQuestLaunch,
@@ -524,8 +560,8 @@ private fun PauseScreenContent(
                     .wrapContentHeight()
                     .heightIn(max = 370.dp)
                     .graphicsLayer {
-                        val p = launchAnim.value
-                        if (launchingQuest != null) {
+                        val p = exitAnim.value
+                        if (exitAction != null) {
                             alpha = (1f - p * 1.15f).coerceIn(0f, 1f)
                             scaleX = 1f - p * 0.08f
                             scaleY = 1f - p * 0.08f
@@ -541,7 +577,8 @@ private fun PauseScreenContent(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Button(
-                    onClick = onLeaveApp,
+                    onClick = { triggerExit(PauseExitAction.CloseApp) { onLeaveApp() } },
+                    enabled = exitAction == null,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = BrassGold,
                         contentColor = SeaAbyss,
@@ -560,8 +597,8 @@ private fun PauseScreenContent(
                 }
 
                 OutlinedButton(
-                    onClick = onContinueToApp,
-                    enabled = remainingSec == 0,
+                    onClick = { triggerExit(PauseExitAction.ContinueToApp) { onContinueToApp() } },
+                    enabled = remainingSec == 0 && exitAction == null,
                     border = BorderStroke(
                         1.2.dp,
                         if (remainingSec == 0) SeafoamTeal else ParchmentText.copy(alpha = 0.30f),
@@ -581,11 +618,406 @@ private fun PauseScreenContent(
             }
         }
 
-        // Satisfying 700ms quest launch burst overlay before opening Clairvoyance
-        launchingQuest?.let { quest ->
-            QuestLaunchBurstOverlay(
-                questTitle = quest.title,
-                progress = launchAnim.value,
+        // Cute 700ms exit overlays tailored to each action
+        when (val activeExit = exitAction) {
+            is PauseExitAction.OpenQuest -> QuestLaunchBurstOverlay(
+                questTitle = activeExit.quest.title,
+                progress = exitAnim.value,
+            )
+            PauseExitAction.ContinueToApp -> ContinueSailBurstOverlay(
+                targetLabel = targetLabel,
+                progress = exitAnim.value,
+            )
+            PauseExitAction.CloseApp -> CloseAnchorBurstOverlay(
+                progress = exitAnim.value,
+            )
+            null -> Unit
+        }
+    }
+}
+
+@Composable
+private fun ContinueSailBurstOverlay(
+    targetLabel: String,
+    progress: Float,
+) {
+    val bgAlpha = (progress * 1.65f).coerceIn(0f, 0.70f)
+    val textAlpha = ((progress - 0.14f) * 2.2f).coerceIn(0f, 1f)
+    val popScale = if (progress < 0.3f) {
+        0.72f + (progress / 0.3f) * 0.36f
+    } else {
+        1.08f - ((progress - 0.3f) / 0.7f) * 0.08f
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SeaAbyss.copy(alpha = bgAlpha)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val cx = center.x
+            val cy = center.y - 36f
+            val fade = (1f - (progress - 0.75f).coerceAtLeast(0f) * 1.8f).coerceIn(0f, 1f)
+
+            // Warm golden sea-breeze glow halo behind the sailing ship
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(BrassBright.copy(alpha = 0.28f * fade), SeafoamTeal.copy(alpha = 0.14f * fade), Color.Transparent),
+                    center = Offset(cx, cy),
+                    radius = size.minDimension * 0.44f,
+                ),
+                radius = size.minDimension * 0.44f,
+                center = Offset(cx, cy),
+            )
+
+            // 3 flowing curved seafoam/turquoise wind ribbons sweeping left-to-right
+            for (r in 0 until 3) {
+                val ry = cy - 72f + r * 38f
+                val startX = cx - w * 0.42f + progress * w * 0.16f + r * 24f
+                val span = w * 0.56f
+                val ribbonAlpha = ((0.35f + 0.45f * sin(progress * PI.toFloat())) * fade).coerceIn(0f, 0.85f)
+                val ribbon = Path().apply {
+                    moveTo(startX, ry)
+                    cubicTo(
+                        startX + span * 0.33f, ry - 26f + r * 8f,
+                        startX + span * 0.66f, ry + 26f - r * 6f,
+                        startX + span, ry - 4f,
+                    )
+                }
+                drawPath(
+                    path = ribbon,
+                    color = if (r == 1) WaveFoam.copy(alpha = ribbonAlpha) else SeafoamTeal.copy(alpha = ribbonAlpha * 0.85f),
+                    style = Stroke(width = if (r == 1) 5.5f else 3.5f, cap = StrokeCap.Round),
+                )
+            }
+
+            // Cute pirate sailboat gliding left-to-right with billowing puffed sail
+            val shipX = cx - w * 0.18f + progress * w * 0.36f
+            val bob = sin(progress * PI.toFloat() * 3f) * 9f
+            val shipY = cy + 20f - progress * 22f + bob
+            val tilt = cos(progress * PI.toFloat() * 3f) * 6f
+
+            // Expanding wake ripples trailing behind the hull
+            for (k in 0 until 3) {
+                val wakeP = ((progress - k * 0.12f) / 0.72f).coerceIn(0f, 1f)
+                val wx = shipX - 36f - k * 34f
+                val wy = shipY + 26f + k * 4f
+                val wr = 14f + wakeP * 44f
+                val wa = ((1f - wakeP) * 0.65f * fade).coerceIn(0f, 1f)
+                drawArc(
+                    color = WaveFoam.copy(alpha = wa),
+                    startAngle = 15f,
+                    sweepAngle = 150f,
+                    useCenter = false,
+                    topLeft = Offset(wx - wr, wy - wr * 0.32f),
+                    size = Size(wr * 2f, wr * 0.64f),
+                    style = Stroke(width = 3.5f, cap = StrokeCap.Round),
+                )
+            }
+
+            rotate(degrees = tilt, pivot = Offset(shipX, shipY)) {
+                val s = popScale
+                // Mast
+                drawLine(
+                    color = BrassGold,
+                    start = Offset(shipX, shipY + 4f),
+                    end = Offset(shipX, shipY - 88f * s),
+                    strokeWidth = 6f,
+                    cap = StrokeCap.Round,
+                )
+                // Billowing puffed cream main sail (swells fuller with progress)
+                val puff = (28f + progress * 22f) * s
+                val mainSail = Path().apply {
+                    moveTo(shipX - 6f * s, shipY - 78f * s)
+                    cubicTo(
+                        shipX + puff * 1.45f, shipY - 58f * s,
+                        shipX + puff * 1.4f, shipY - 18f * s,
+                        shipX - 8f * s, shipY - 6f * s,
+                    )
+                    cubicTo(
+                        shipX + puff * 0.38f, shipY - 26f * s,
+                        shipX + puff * 0.38f, shipY - 56f * s,
+                        shipX - 6f * s, shipY - 78f * s,
+                    )
+                    close()
+                }
+                drawPath(mainSail, color = ParchmentText)
+                drawPath(mainSail, color = BrassGold, style = Stroke(width = 3f, join = StrokeJoin.Round))
+
+                // Little front jib sail
+                val jib = Path().apply {
+                    moveTo(shipX + 8f * s, shipY - 64f * s)
+                    cubicTo(
+                        shipX + 46f * s, shipY - 38f * s,
+                        shipX + 54f * s, shipY - 14f * s,
+                        shipX + 52f * s, shipY + 2f * s,
+                    )
+                    lineTo(shipX + 20f * s, shipY - 2f * s)
+                    close()
+                }
+                drawPath(jib, color = WaveFoam.copy(alpha = 0.92f))
+                drawPath(jib, color = SeafoamTeal, style = Stroke(width = 2.4f, join = StrokeJoin.Round))
+
+                // Waving crimson pennant flag
+                val waveTip = sin(progress * PI.toFloat() * 6f) * 6f
+                val flag = Path().apply {
+                    moveTo(shipX, shipY - 88f * s)
+                    lineTo(shipX - 34f * s, shipY - 78f * s + waveTip)
+                    lineTo(shipX, shipY - 69f * s)
+                    close()
+                }
+                drawPath(flag, color = WaxCrimson)
+
+                // Wooden hull + brass trim
+                val hull = Path().apply {
+                    moveTo(shipX - 58f * s, shipY + 2f * s)
+                    lineTo(shipX + 62f * s, shipY + 2f * s)
+                    cubicTo(
+                        shipX + 48f * s, shipY + 34f * s,
+                        shipX + 26f * s, shipY + 36f * s,
+                        shipX - 42f * s, shipY + 34f * s,
+                    )
+                    close()
+                }
+                drawPath(hull, color = Color(0xFF6B4226))
+                drawPath(hull, color = BrassBright, style = Stroke(width = 3.5f, join = StrokeJoin.Round))
+                // Cute brass portholes
+                for (pIdx in -1..1) {
+                    drawCircle(
+                        color = BrassBright,
+                        radius = 4.2f * s,
+                        center = Offset(shipX + pIdx * 20f * s, shipY + 18f * s),
+                    )
+                }
+            }
+
+            // 8 trailing golden & seafoam spray sparkles
+            for (i in 0 until 8) {
+                val lag = i * 0.08f
+                val sp = ((progress - lag * 0.5f) / 0.85f).coerceIn(0f, 1f)
+                val sx = shipX - 30f - sp * (60f + (i % 3) * 34f)
+                val sy = shipY + (i - 3.5f) * 14f - sin(sp * PI.toFloat()) * 18f
+                val sr = (8.5f * (1f - sp * 0.55f)).coerceAtLeast(2.5f)
+                val spark = Path().apply {
+                    moveTo(sx, sy - sr)
+                    lineTo(sx + sr * 0.72f, sy)
+                    lineTo(sx, sy + sr)
+                    lineTo(sx - sr * 0.72f, sy)
+                    close()
+                }
+                val col = if (i % 2 == 0) BrassBright else WaveFoam
+                drawPath(spark, color = col.copy(alpha = ((1f - sp * 0.75f) * fade).coerceIn(0f, 1f)))
+            }
+        }
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .padding(top = 185.dp, start = 32.dp, end = 32.dp),
+        ) {
+            Text(
+                text = "SETTING SAIL...",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = BrassBright.copy(alpha = textAlpha),
+                letterSpacing = 1.5.sp,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Opening $targetLabel",
+                fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp,
+                color = ParchmentText.copy(alpha = textAlpha),
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CloseAnchorBurstOverlay(
+    progress: Float,
+) {
+    val bgAlpha = (progress * 1.75f).coerceIn(0f, 0.74f)
+    val textAlpha = ((progress - 0.16f) * 2.2f).coerceIn(0f, 1f)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SeaAbyss.copy(alpha = bgAlpha)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val cx = center.x
+            val cy = center.y - 34f
+            val restY = cy
+            val startY = cy - 190f
+
+            // Drop smoothly with gravity into place at 0.42f, then cute damped bounce settle
+            val anchorY = if (progress <= 0.42f) {
+                val u = progress / 0.42f
+                startY + (restY - startY) * (u * u)
+            } else {
+                val v = (progress - 0.42f) / 0.58f
+                restY - sin(v * PI.toFloat() * 2.2f) * exp(-3.8f * v) * 28f
+            }
+
+            val impactP = ((progress - 0.36f) / 0.64f).coerceIn(0f, 1f)
+            val splashAlpha = ((1f - impactP * 0.85f) * if (progress >= 0.36f) 1f else 0f).coerceIn(0f, 1f)
+
+            // Warm subtle safe-harbor glow behind the anchor
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(SeafoamTeal.copy(alpha = 0.28f * progress), BrassGold.copy(alpha = 0.14f * progress), Color.Transparent),
+                    center = Offset(cx, restY + 6f),
+                    radius = size.minDimension * 0.38f,
+                ),
+                radius = size.minDimension * 0.38f,
+                center = Offset(cx, restY + 6f),
+            )
+
+            // 2 concentric seafoam & brass splash rings expanding on landing
+            if (progress >= 0.36f) {
+                val r1 = 24f + impactP * (size.minDimension * 0.34f)
+                drawCircle(
+                    color = WaveFoam.copy(alpha = splashAlpha * 0.90f),
+                    radius = r1,
+                    center = Offset(cx, restY + 40f),
+                    style = Stroke(width = (9f * (1f - impactP * 0.6f)).coerceAtLeast(2f)),
+                )
+                val r2 = 12f + impactP * (size.minDimension * 0.25f)
+                drawCircle(
+                    color = BrassBright.copy(alpha = splashAlpha * 0.72f),
+                    radius = r2,
+                    center = Offset(cx, restY + 40f),
+                    style = Stroke(width = 4f),
+                )
+            }
+
+            // Cute bold brass pirate anchor
+            val s = 1.05f
+            val sw = 10f * s
+            // Top rope line briefly fading as anchor drops
+            drawLine(
+                color = ParchmentText.copy(alpha = 0.35f * (1f - progress * 0.55f)),
+                start = Offset(cx, 0f),
+                end = Offset(cx, anchorY - 56f * s),
+                strokeWidth = 3.5f,
+                cap = StrokeCap.Round,
+            )
+            // Shackle ring
+            drawCircle(
+                color = BrassBright,
+                radius = 14f * s,
+                center = Offset(cx, anchorY - 46f * s),
+                style = Stroke(width = 6f * s),
+            )
+            // Vertical shank
+            drawLine(
+                color = BrassGold,
+                start = Offset(cx, anchorY - 32f * s),
+                end = Offset(cx, anchorY + 46f * s),
+                strokeWidth = sw,
+                cap = StrokeCap.Round,
+            )
+            // Horizontal crossbar + end balls
+            drawLine(
+                color = BrassBright,
+                start = Offset(cx - 32f * s, anchorY - 12f * s),
+                end = Offset(cx + 32f * s, anchorY - 12f * s),
+                strokeWidth = 8.5f * s,
+                cap = StrokeCap.Round,
+            )
+            drawCircle(BrassBright, radius = 6f * s, center = Offset(cx - 34f * s, anchorY - 12f * s))
+            drawCircle(BrassBright, radius = 6f * s, center = Offset(cx + 34f * s, anchorY - 12f * s))
+            // Curved anchor arms (smiling U shape)
+            val arms = Path().apply {
+                moveTo(cx - 46f * s, anchorY + 12f * s)
+                cubicTo(
+                    cx - 44f * s, anchorY + 56f * s,
+                    cx + 44f * s, anchorY + 56f * s,
+                    cx + 46f * s, anchorY + 12f * s,
+                )
+            }
+            drawPath(
+                path = arms,
+                color = BrassGold,
+                style = Stroke(width = sw, cap = StrokeCap.Round),
+            )
+            drawPath(
+                path = arms,
+                color = WaveFoam.copy(alpha = 0.35f),
+                style = Stroke(width = 2.5f, cap = StrokeCap.Round),
+            )
+            // Left fluke arrow tip
+            val leftFluke = Path().apply {
+                moveTo(cx - 46f * s, anchorY - 4f * s)
+                lineTo(cx - 60f * s, anchorY + 20f * s)
+                lineTo(cx - 33f * s, anchorY + 18f * s)
+                close()
+            }
+            drawPath(leftFluke, color = BrassBright)
+            // Right fluke arrow tip
+            val rightFluke = Path().apply {
+                moveTo(cx + 46f * s, anchorY - 4f * s)
+                lineTo(cx + 60f * s, anchorY + 20f * s)
+                lineTo(cx + 33f * s, anchorY + 18f * s)
+                close()
+            }
+            drawPath(rightFluke, color = BrassBright)
+
+            // 10 arcing seafoam splash droplets & diamond sparkles radiating on impact
+            if (progress >= 0.36f) {
+                for (i in 0 until 10) {
+                    val angle = (-PI * 0.92 + i * (PI * 0.84 / 9.0)).toFloat()
+                    val speed = if (i % 2 == 0) 138f else 98f
+                    val dx = cos(angle) * speed * impactP
+                    val dy = sin(angle) * speed * impactP + impactP * impactP * 68f
+                    val px = cx + dx
+                    val py = restY + 34f + dy
+                    val r = (9.5f * (1f - impactP * 0.55f)).coerceAtLeast(2.8f)
+                    if (i % 2 == 0) {
+                        val spark = Path().apply {
+                            moveTo(px, py - r)
+                            lineTo(px + r * 0.72f, py)
+                            lineTo(px, py + r)
+                            lineTo(px - r * 0.72f, py)
+                            close()
+                        }
+                        drawPath(spark, color = (if (i % 4 == 0) BrassBright else WaveFoam).copy(alpha = splashAlpha))
+                    } else {
+                        drawCircle(color = SeafoamTeal.copy(alpha = splashAlpha), radius = r * 0.78f, center = Offset(px, py))
+                    }
+                }
+            }
+        }
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .padding(top = 185.dp, start = 32.dp, end = 32.dp),
+        ) {
+            Text(
+                text = "ANCHOR DROPPED!",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = SeafoamTeal.copy(alpha = textAlpha),
+                letterSpacing = 1.5.sp,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Staying on course",
+                fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp,
+                color = ParchmentText.copy(alpha = textAlpha),
+                textAlign = TextAlign.Center,
             )
         }
     }
