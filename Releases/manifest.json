@@ -2,12 +2,12 @@
     "schemaVersion":  1,
     "repo":  "gcfrxbots/rxdev-automate",
     "branch":  "main",
-    "updatedAtUtc":  "2027-01-02T05:13:06Z",
-    "versionCode":  11,
-    "versionName":  "1.6.3",
+    "updatedAtUtc":  "2027-01-02T05:21:33Z",
+    "versionCode":  12,
+    "versionName":  "1.6.4",
     "file":  "rxdev-automate.apk",
     "downloadUrl":  "https://raw.githubusercontent.com/gcfrxbots/rxdev-automate/main/Releases/rxdev-automate.apk",
-    "sha256":  "c96bd66e07d299d3d4ad319db30cd200b950aa966e5477364b2ffa7489b96cb0",
+    "sha256":  "d330fe6074075923e3c7966f2ccc274c0feab7367cfe54fac27692cb745983c2",
     "sizeBytes":  11788502,
-    "notes":  "Show up to 8 quests in scroll, single-line daily attempts label, and cute 700ms Continue \u0026 Close animations"
+    "notes":  "Remove overlay text from Continue and Close animations for cleaner pure visuals"
 }
