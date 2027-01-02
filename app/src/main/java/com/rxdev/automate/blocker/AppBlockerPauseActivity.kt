@@ -26,11 +26,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,10 +48,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -57,13 +61,17 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -82,6 +90,7 @@ import com.rxdev.automate.ui.WaveFoam
 import com.rxdev.automate.ui.WaxCrimson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.cos
@@ -188,7 +197,31 @@ private fun PauseScreenContent(
     var remainingSec by remember(pauseSeconds) { mutableIntStateOf(pauseSeconds) }
     val ringProgress = remember { Animatable(0f) }
     var snapshot by remember { mutableStateOf(BlockerQuestSnapshot(installed = true)) }
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    var launchingQuest by remember { mutableStateOf<BlockerQuestItem?>(null) }
+    val launchAnim = remember { Animatable(0f) }
+
+    val triggerQuestLaunch: (BlockerQuestItem?) -> Unit = { quest ->
+        if (launchingQuest == null) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            if (quest == null) {
+                onOpenQuest(null)
+            } else {
+                launchingQuest = quest
+                scope.launch {
+                    launchAnim.snapTo(0f)
+                    launchAnim.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing),
+                    )
+                    onOpenQuest(quest.id)
+                }
+            }
+        }
+    }
+
     LaunchedEffect(context) {
         snapshot = withContext(Dispatchers.IO) {
             ClairvoyanceQuestBridge.fetchSnapshot(context)
@@ -281,8 +314,8 @@ private fun PauseScreenContent(
             drawCircle(ParchmentText.copy(alpha = 0.88f), radius = 26f, center = moonCenter)
             drawCircle(Color(0xFF0A1A2B), radius = 22f, center = Offset(moonCenter.x + 11f, moonCenter.y - 5f))
 
-            // Rising / falling tide base Y (moves slowly between lower 22% and upper 58% of screen)
-            val baseY = h * (0.78f - tideHeight * 0.36f)
+            // Rising / falling tide base Y (rises almost to the top of the screen on inhale!)
+            val baseY = h * (0.86f - tideHeight * 0.72f)
 
             fun drawTideLayer(offsetY: Float, phase: Float, amp: Float, freq: Float, fill: Brush, crest: Color, sw: Float) {
                 val path = Path().apply {
@@ -308,25 +341,25 @@ private fun PauseScreenContent(
                 drawPath(crestPath, color = crest, style = Stroke(width = sw, cap = StrokeCap.Round))
             }
 
-            // Back swell
+            // Back swell — noticeably lighter turquoise/cerulean for crisp contrast against dark sky
             drawTideLayer(
-                offsetY = -28f,
+                offsetY = -26f,
                 phase = -wavePhase * 0.8f,
-                amp = 16f,
+                amp = 15f,
                 freq = 1.4f,
-                fill = Brush.verticalGradient(listOf(Color(0xFF1A586E).copy(alpha = 0.55f), Color(0xFF0B2538).copy(alpha = 0.90f))),
-                crest = BrassGold.copy(alpha = 0.30f),
-                sw = 2.5f,
+                fill = Brush.verticalGradient(listOf(Color(0xFF2D8FA8).copy(alpha = 0.72f), Color(0xFF154E6B).copy(alpha = 0.94f))),
+                crest = Color(0xFF8BEAF2).copy(alpha = 0.60f),
+                sw = 2.8f,
             )
-            // Mid seafoam tide
+            // Mid bright seafoam tide
             drawTideLayer(
                 offsetY = -4f,
                 phase = wavePhase,
-                amp = 18f,
+                amp = 17f,
                 freq = 1.9f,
-                fill = Brush.verticalGradient(listOf(SeafoamTeal.copy(alpha = 0.42f), Color(0xFF0A2438).copy(alpha = 0.95f))),
-                crest = WaveFoam.copy(alpha = 0.60f),
-                sw = 3.2f,
+                fill = Brush.verticalGradient(listOf(Color(0xFF45B9CE).copy(alpha = 0.66f), Color(0xFF185874).copy(alpha = 0.96f))),
+                crest = WaveFoam.copy(alpha = 0.90f),
+                sw = 3.6f,
             )
 
             // Cute tiny paper-pirate boat gently riding the crest
@@ -360,15 +393,15 @@ private fun PauseScreenContent(
                 drawPath(flag, color = WaxCrimson)
             }
 
-            // Front calm deep wave
+            // Front lighter teal wave
             drawTideLayer(
                 offsetY = 26f,
                 phase = wavePhase * 1.25f + 1.2f,
                 amp = 14f,
                 freq = 2.2f,
-                fill = Brush.verticalGradient(listOf(Color(0xFF13485E).copy(alpha = 0.72f), SeaAbyss)),
-                crest = SeafoamTeal.copy(alpha = 0.55f),
-                sw = 2.6f,
+                fill = Brush.verticalGradient(listOf(Color(0xFF2B8BA6).copy(alpha = 0.82f), Color(0xFF0F3B52))),
+                crest = Color(0xFF8BEAF2).copy(alpha = 0.72f),
+                sw = 2.8f,
             )
 
             // Sparkling seafoam dots
@@ -462,18 +495,27 @@ private fun PauseScreenContent(
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.weight(1f))
 
-            // Playful Pirate Map / Scroll window showing Clairvoyance active quest + top 5 chronological quests
+            // Compact, centered Pirate Map Quest Scroll sized cleanly for active + 5 quests
             PirateQuestScroll(
                 snapshot = snapshot,
-                onTapQuest = { qId -> onOpenQuest(qId) },
+                onTapQuest = triggerQuestLaunch,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
+                    .fillMaxWidth(0.92f)
+                    .wrapContentHeight()
+                    .heightIn(max = 370.dp)
+                    .graphicsLayer {
+                        val p = launchAnim.value
+                        if (launchingQuest != null) {
+                            alpha = (1f - p * 1.15f).coerceIn(0f, 1f)
+                            scaleX = 1f - p * 0.08f
+                            scaleY = 1f - p * 0.08f
+                        }
+                    },
             )
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.weight(1f))
 
             // Bottom buttons: Leave immediately vs Wait/Continue
             Row(
@@ -520,13 +562,131 @@ private fun PauseScreenContent(
                 }
             }
         }
+
+        // Satisfying 700ms quest launch burst overlay before opening Clairvoyance
+        launchingQuest?.let { quest ->
+            QuestLaunchBurstOverlay(
+                questTitle = quest.title,
+                progress = launchAnim.value,
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuestLaunchBurstOverlay(
+    questTitle: String,
+    progress: Float,
+) {
+    val bgAlpha = (progress * 1.8f).coerceIn(0f, 0.72f)
+    val diamondScale = if (progress < 0.45f) {
+        0.3f + (progress / 0.45f) * 1.05f
+    } else {
+        1.35f - ((progress - 0.45f) / 0.55f) * 0.18f
+    }
+    val textAlpha = ((progress - 0.18f) * 2.2f).coerceIn(0f, 1f)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SeaAbyss.copy(alpha = bgAlpha)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val c = center
+            val maxR = size.minDimension * 0.42f
+
+            // Expanding golden compass ring
+            val ringR = 26f + maxR * progress
+            val ringAlpha = (1f - progress * 0.85f).coerceIn(0f, 1f)
+            drawCircle(
+                color = BrassBright.copy(alpha = ringAlpha),
+                radius = ringR,
+                center = c,
+                style = Stroke(width = (10f * (1f - progress * 0.6f)).coerceAtLeast(2f)),
+            )
+            // Secondary seafoam ripple
+            val ring2R = 14f + maxR * 0.72f * progress
+            drawCircle(
+                color = WaveFoam.copy(alpha = ringAlpha * 0.65f),
+                radius = ring2R,
+                center = c,
+                style = Stroke(width = 3.5f),
+            )
+
+            // 12 radiant burst diamond sparkles
+            for (i in 0 until 12) {
+                val angle = i * (2.0 * PI / 12.0) + progress * 0.35
+                val dist = 36f + (maxR * 0.92f) * (0.15f + 0.85f * progress) * if (i % 2 == 0) 1f else 0.72f
+                val px = c.x + (cos(angle) * dist).toFloat()
+                val py = c.y + (sin(angle) * dist).toFloat()
+                val r = (11f * (1f - progress * 0.55f)).coerceAtLeast(3f)
+                val spark = Path().apply {
+                    moveTo(px, py - r)
+                    lineTo(px + r * 0.7f, py)
+                    lineTo(px, py + r)
+                    lineTo(px - r * 0.7f, py)
+                    close()
+                }
+                val col = if (i % 3 == 0) WaxCrimson else if (i % 2 == 0) BrassBright else WaveFoam
+                drawPath(spark, color = col.copy(alpha = ringAlpha))
+            }
+        }
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .padding(horizontal = 32.dp)
+                .scale(diamondScale),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(72.dp)
+                    .graphicsLayer { rotationZ = (1f - progress) * -180f },
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val w = size.width
+                    val h = size.height
+                    val p = Path().apply {
+                        moveTo(w / 2f, 2f)
+                        lineTo(w - 2f, h / 2f)
+                        lineTo(w / 2f, h - 2f)
+                        lineTo(2f, h / 2f)
+                        close()
+                    }
+                    drawPath(p, color = Color.White)
+                    drawPath(p, color = WaxCrimson, style = Stroke(width = 7f))
+                    drawPath(p, color = BrassBright, style = Stroke(width = 2.5f))
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = "Charting course...",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = BrassBright.copy(alpha = textAlpha),
+                letterSpacing = 1.4.sp,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = questTitle,
+                fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp,
+                color = ParchmentText.copy(alpha = textAlpha),
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
 @Composable
 private fun PirateQuestScroll(
     snapshot: BlockerQuestSnapshot,
-    onTapQuest: (String?) -> Unit,
+    onTapQuest: (BlockerQuestItem?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -536,11 +696,11 @@ private fun PirateQuestScroll(
         // Top wooden scroll roller with brass end caps
         ScrollRollerCap()
 
-        // Parchment map body
+        // Parchment map body — sized tightly to content up to max height
         Box(
             modifier = Modifier
                 .fillMaxWidth(0.95f)
-                .weight(1f)
+                .wrapContentHeight()
                 .shadow(10.dp, RoundedCornerShape(4.dp))
                 .background(
                     Brush.verticalGradient(
@@ -549,93 +709,62 @@ private fun PirateQuestScroll(
                 )
                 .border(1.5.dp, ScrollWood.copy(alpha = 0.55f)),
         ) {
-            // Subtle pirate map watermark: dotted route trail + tiny compass rose
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val w = size.width
-                val h = size.height
-                val route = Path().apply {
-                    moveTo(w * 0.08f, h * 0.18f)
-                    cubicTo(w * 0.42f, h * 0.25f, w * 0.15f, h * 0.62f, w * 0.78f, h * 0.78f)
-                    cubicTo(w * 0.88f, h * 0.82f, w * 0.90f, h * 0.88f, w * 0.84f, h * 0.92f)
-                }
-                drawPath(
-                    route,
-                    color = ScrollInkMuted.copy(alpha = 0.18f),
-                    style = Stroke(
-                        width = 3f,
-                        cap = StrokeCap.Round,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f)),
-                    ),
-                )
-                // Compass rose watermark bottom-right
-                val cx = w * 0.84f
-                val cy = h * 0.16f
-                val r = 28f
-                drawCircle(ScrollInkMuted.copy(alpha = 0.14f), radius = r, center = Offset(cx, cy), style = Stroke(2f))
-                drawLine(ScrollInkMuted.copy(alpha = 0.14f), Offset(cx, cy - r * 1.2f), Offset(cx, cy + r * 1.2f), strokeWidth = 2f)
-                drawLine(ScrollInkMuted.copy(alpha = 0.14f), Offset(cx - r * 1.2f, cy), Offset(cx + r * 1.2f, cy), strokeWidth = 2f)
-                // Tiny crimson X at end of dotted route
-                val xx = w * 0.84f
-                val xy = h * 0.92f
-                drawLine(WaxCrimson.copy(alpha = 0.30f), Offset(xx - 8f, xy - 8f), Offset(xx + 8f, xy + 8f), strokeWidth = 3f, cap = StrokeCap.Round)
-                drawLine(WaxCrimson.copy(alpha = 0.30f), Offset(xx + 8f, xy - 8f), Offset(xx - 8f, xy + 8f), strokeWidth = 3f, cap = StrokeCap.Round)
+            // Subtle compass rose watermark only (no dotted line)
+            Canvas(modifier = Modifier.matchParentSize()) {
+                val cx = size.width * 0.88f
+                val cy = size.height * 0.17f
+                val r = 24f
+                drawCircle(ScrollInkMuted.copy(alpha = 0.12f), radius = r, center = Offset(cx, cy), style = Stroke(2f))
+                drawLine(ScrollInkMuted.copy(alpha = 0.12f), Offset(cx, cy - r * 1.2f), Offset(cx, cy + r * 1.2f), strokeWidth = 2f)
+                drawLine(ScrollInkMuted.copy(alpha = 0.12f), Offset(cx - r * 1.2f, cy), Offset(cx + r * 1.2f, cy), strokeWidth = 2f)
             }
 
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
             ) {
-                // Header with wax seal dot
+                // Header with wax seal dot — clean "Quest Log" title
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(22.dp)
-                                .clip(CircleShape)
-                                .background(WaxCrimson)
-                                .border(1.5.dp, BrassGold, CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            QuestDiamondMarker(isActive = true, sizeDp = 10f)
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "Clairvoyance Quest Log",
-                            fontFamily = FontFamily.Serif,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 17.sp,
-                            color = ScrollInk,
-                        )
+                    Box(
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(WaxCrimson)
+                            .border(1.4.dp, BrassGold, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        QuestDiamondMarker(isActive = true, sizeDp = 9f)
                     }
+                    Spacer(Modifier.width(8.dp))
                     Text(
-                        "Tap a quest",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ScrollInkMuted,
-                        fontWeight = FontWeight.Medium,
+                        "Quest Log",
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        color = ScrollInk,
                     )
                 }
 
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(1.dp)
-                        .background(ScrollInkMuted.copy(alpha = 0.30f)),
+                        .background(ScrollInkMuted.copy(alpha = 0.28f)),
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(7.dp))
 
                 if (!snapshot.available) {
                     Text(
                         text = snapshot.statusMessage ?: "Loading your quests...",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = ScrollInkMuted,
-                        modifier = Modifier.padding(vertical = 12.dp),
+                        modifier = Modifier.padding(vertical = 8.dp),
                     )
                     if (snapshot.installed) {
                         OutlinedButton(
@@ -652,15 +781,15 @@ private fun PirateQuestScroll(
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = WaxCrimson,
-                            letterSpacing = 1.sp,
+                            letterSpacing = 0.9.sp,
                         )
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(3.dp))
                         ParchmentQuestRow(
                             quest = active,
                             isActive = true,
-                            onClick = { onTapQuest(active.id) },
+                            onClick = { onTapQuest(active) },
                         )
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(7.dp))
                     }
 
                     Text(
@@ -668,26 +797,26 @@ private fun PirateQuestScroll(
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = ScrollInkMuted,
-                        letterSpacing = 1.sp,
+                        letterSpacing = 0.9.sp,
                     )
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(3.dp))
 
                     if (snapshot.topQuests.isEmpty()) {
                         Text(
                             "No upcoming quests on your map right now.",
                             style = MaterialTheme.typography.bodySmall,
                             color = ScrollInkMuted,
-                            modifier = Modifier.padding(vertical = 6.dp),
+                            modifier = Modifier.padding(vertical = 4.dp),
                         )
                     } else {
                         snapshot.topQuests.forEachIndexed { idx, quest ->
                             ParchmentQuestRow(
                                 quest = quest,
                                 isActive = false,
-                                onClick = { onTapQuest(quest.id) },
+                                onClick = { onTapQuest(quest) },
                             )
                             if (idx < snapshot.topQuests.lastIndex) {
-                                Spacer(Modifier.height(6.dp))
+                                Spacer(Modifier.height(4.dp))
                             }
                         }
                     }
@@ -705,14 +834,14 @@ private fun ScrollRollerCap() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(18.dp),
+            .height(14.dp),
         contentAlignment = Alignment.Center,
     ) {
         // Wooden bar
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(13.dp)
+                .height(10.dp)
                 .clip(RoundedCornerShape(50))
                 .background(
                     Brush.verticalGradient(
@@ -725,19 +854,19 @@ private fun ScrollRollerCap() {
         Box(
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .size(width = 16.dp, height = 18.dp)
-                .clip(RoundedCornerShape(5.dp))
+                .size(width = 14.dp, height = 14.dp)
+                .clip(RoundedCornerShape(4.dp))
                 .background(Brush.verticalGradient(listOf(BrassBright, BrassGold, BrassBorder)))
-                .border(1.dp, ScrollWoodDark, RoundedCornerShape(5.dp)),
+                .border(1.dp, ScrollWoodDark, RoundedCornerShape(4.dp)),
         )
         // Right brass cap
         Box(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
-                .size(width = 16.dp, height = 18.dp)
-                .clip(RoundedCornerShape(5.dp))
+                .size(width = 14.dp, height = 14.dp)
+                .clip(RoundedCornerShape(4.dp))
                 .background(Brush.verticalGradient(listOf(BrassBright, BrassGold, BrassBorder)))
-                .border(1.dp, ScrollWoodDark, RoundedCornerShape(5.dp)),
+                .border(1.dp, ScrollWoodDark, RoundedCornerShape(4.dp)),
         )
     }
 }
@@ -751,7 +880,7 @@ private fun ParchmentQuestRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(9.dp))
             .background(
                 if (isActive) WaxCrimson.copy(alpha = 0.11f)
                 else ScrollInkMuted.copy(alpha = 0.08f),
@@ -759,22 +888,23 @@ private fun ParchmentQuestRow(
             .border(
                 width = if (isActive) 1.3.dp else 0.9.dp,
                 color = if (isActive) WaxCrimson.copy(alpha = 0.65f) else ScrollInkMuted.copy(alpha = 0.25f),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(9.dp),
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 9.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        QuestDiamondMarker(isActive = isActive, sizeDp = 16f)
-        Spacer(Modifier.width(10.dp))
+        QuestDiamondMarker(isActive = isActive, sizeDp = 14f)
+        Spacer(Modifier.width(9.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = quest.title,
                 fontFamily = FontFamily.Serif,
                 fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
-                fontSize = if (isActive) 15.sp else 14.sp,
+                fontSize = if (isActive) 13.5.sp else 12.5.sp,
+                lineHeight = 16.sp,
                 color = ScrollInk,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             val meta = buildList {
@@ -784,7 +914,7 @@ private fun ParchmentQuestRow(
             if (meta.isNotBlank()) {
                 Text(
                     text = meta,
-                    style = MaterialTheme.typography.labelSmall,
+                    fontSize = 10.5.sp,
                     color = ScrollInkMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -794,7 +924,7 @@ private fun ParchmentQuestRow(
         Spacer(Modifier.width(6.dp))
         Text(
             text = "›",
-            fontSize = 20.sp,
+            fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
             color = if (isActive) WaxCrimson else ScrollInkMuted,
         )
