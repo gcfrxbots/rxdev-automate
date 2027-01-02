@@ -11,11 +11,16 @@ import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.util.DisplayMetrics
 import android.util.Log
+import android.view.Gravity
 import android.view.View
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.animation.PathInterpolator
@@ -27,27 +32,39 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.abs
 
 /**
- * Full-screen screen dimmer using TYPE_ACCESSIBILITY_OVERLAY with fitInsetsTypes = 0 (API 30+)
- * so the dimming filter covers the lock screen, status bar, navigation bar, and notification shade.
+ * Full-screen screen dimmer using TYPE_ACCESSIBILITY_OVERLAY with explicit physical display
+ * dimensions, zero insets, and continuous geometry self-healing so the dimming filter always
+ * covers the status bar, display cutout, navigation bar, notification shade, and lock screen.
  *
- * Self-heals on screen wake, unlock, configuration changes, and window state changes so HyperOS
- * cannot leave the dimmer stuck detached. Never removes the overlay on ACTION_SCREEN_OFF so the
- * lock screen is immediately dimmed on wake with no bright flash.
+ * Never removes the overlay on ACTION_SCREEN_OFF so the lock screen is immediately dimmed on wake
+ * with no bright flash.
  */
 class DarkerAccessibilityService : AccessibilityService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var windowManager: WindowManager? = null
+    private var displayManager: DisplayManager? = null
     private var overlayView: View? = null
     private var currentAlpha: Float = 0f
     private var fadeAnimator: ValueAnimator? = null
     private var receiverRegistered: Boolean = false
+    private var displayListenerRegistered: Boolean = false
+    private var lastGeometryHealMs: Long = 0L
+    private var lastLayoutRefreshMs: Long = 0L
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent?) {
             val action = intent?.action ?: return
             if (action == Intent.ACTION_SCREEN_ON || action == Intent.ACTION_USER_PRESENT) {
-                mainHandler.post { ensureOverlayMatchesPrefs(fromSelfHeal = true) }
+                mainHandler.post { verifyFullScreenCoverage(fromSelfHeal = true, forceLayoutRefresh = true) }
             }
+        }
+    }
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) {
+            mainHandler.post { verifyFullScreenCoverage(fromSelfHeal = true, forceLayoutRefresh = true) }
         }
     }
 
@@ -55,18 +72,31 @@ class DarkerAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         windowManager = getSystemService(WindowManager::class.java)
+        displayManager = getSystemService(DisplayManager::class.java)
         _isConnected.value = true
         registerScreenReceiver()
+        registerDisplayListener()
         Log.i(TAG, "DarkerAccessibilityService connected")
+        // Controller hands off cleanly from fallback overlay to full-screen overlay without racing fades.
         (application as? AutomateApplication)?.darkerController?.onServiceStateChanged()
-        mainHandler.post { ensureOverlayMatchesPrefs(fromSelfHeal = false) }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            val cfg = (application as? AutomateApplication)?.darkerPreferences?.load() ?: return
-            if (cfg.enabled && !cfg.paused && overlayView?.isAttachedToWindow != true) {
-                mainHandler.post { ensureOverlayMatchesPrefs(fromSelfHeal = true) }
+        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val cfg = (application as? AutomateApplication)?.darkerPreferences?.load() ?: return
+        if (!cfg.enabled || cfg.paused) return
+
+        val view = overlayView
+        if (view == null || !view.isAttachedToWindow) {
+            mainHandler.post { verifyFullScreenCoverage(fromSelfHeal = true, forceLayoutRefresh = true) }
+            return
+        }
+
+        val now = SystemClock.elapsedRealtime()
+        val isSystemUi = event.packageName?.toString() == SYSTEM_UI_PACKAGE
+        if (now - lastGeometryHealMs >= EVENT_CHECK_THROTTLE_MS || isSystemUi) {
+            mainHandler.post {
+                verifyFullScreenCoverage(fromSelfHeal = true, forceLayoutRefresh = isSystemUi)
             }
         }
     }
@@ -74,15 +104,7 @@ class DarkerAccessibilityService : AccessibilityService() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         mainHandler.post {
-            val cfg = (application as? AutomateApplication)?.darkerPreferences?.load() ?: return@post
-            if (cfg.enabled && !cfg.paused) {
-                val view = overlayView
-                if (view != null && view.isAttachedToWindow) {
-                    runCatching { windowManager?.updateViewLayout(view, buildLayoutParams()) }
-                } else {
-                    ensureOverlayAttached(initialAlpha = DarkerMath.percentToAlpha(cfg.dimPercent))
-                }
-            }
+            verifyFullScreenCoverage(fromSelfHeal = true, forceLayoutRefresh = true)
         }
     }
 
@@ -102,6 +124,7 @@ class DarkerAccessibilityService : AccessibilityService() {
         cancelFade()
         removeOverlayViewImmediate()
         unregisterScreenReceiver()
+        unregisterDisplayListener()
         if (instance === this) {
             instance = null
         }
@@ -129,7 +152,24 @@ class DarkerAccessibilityService : AccessibilityService() {
         receiverRegistered = false
     }
 
-    private fun ensureOverlayMatchesPrefs(fromSelfHeal: Boolean) {
+    private fun registerDisplayListener() {
+        if (displayListenerRegistered) return
+        val dm = displayManager ?: getSystemService(DisplayManager::class.java).also { displayManager = it } ?: return
+        runCatching {
+            dm.registerDisplayListener(displayListener, mainHandler)
+            displayListenerRegistered = true
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to register display listener: ${err.message}")
+        }
+    }
+
+    private fun unregisterDisplayListener() {
+        if (!displayListenerRegistered) return
+        runCatching { displayManager?.unregisterDisplayListener(displayListener) }
+        displayListenerRegistered = false
+    }
+
+    private fun verifyFullScreenCoverage(fromSelfHeal: Boolean, forceLayoutRefresh: Boolean) {
         val app = application as? AutomateApplication ?: return
         val cfg = app.darkerPreferences.load()
         if (!cfg.enabled) {
@@ -140,22 +180,56 @@ class DarkerAccessibilityService : AccessibilityService() {
             applyStateInternal(cfg.dimPercent, paused = true, animate = false)
             return
         }
+
+        val targetAlpha = DarkerMath.percentToAlpha(cfg.dimPercent)
         val view = overlayView
         if (view == null || !view.isAttachedToWindow) {
-            val targetAlpha = DarkerMath.percentToAlpha(cfg.dimPercent)
             if (fromSelfHeal) {
                 ensureOverlayAttached(initialAlpha = targetAlpha)
-                (application as? AutomateApplication)?.darkerController?.notifyReattached()
-                Log.i(TAG, "Self-healed Darker full-screen overlay (${cfg.dimPercent}%)")
+                app.darkerController.notifyReattached()
+                Log.i(TAG, "Self-healed detached Darker full-screen overlay (${cfg.dimPercent}% visible)")
             } else {
                 ensureOverlayAttached(initialAlpha = 0f)
                 animateToAlpha(target = targetAlpha, durationMs = FADE_IN_DURATION_MS)
             }
-        } else {
-            val targetAlpha = DarkerMath.percentToAlpha(cfg.dimPercent)
-            if (abs(currentAlpha - targetAlpha) > 0.005f) {
+            return
+        }
+
+        val (fullW, fullH) = getPhysicalDisplayBounds()
+        val loc = IntArray(2)
+        view.getLocationOnScreen(loc)
+        val drifted = DarkerOverlayGeometry.needsReattach(
+            locX = loc[0],
+            locY = loc[1],
+            viewWidth = view.width,
+            viewHeight = view.height,
+            fullWidth = fullW,
+            fullHeight = fullH,
+        )
+
+        val now = SystemClock.elapsedRealtime()
+        lastGeometryHealMs = now
+        if (drifted) {
+            // Re-attach fresh at currentAlpha (zero bright flash) to restore edge-to-edge bounds and top z-order.
+            val preserveAlpha = if (currentAlpha > 0.005f) currentAlpha else targetAlpha
+            ensureOverlayAttached(initialAlpha = preserveAlpha)
+            app.darkerController.notifyReattached()
+            Log.i(
+                TAG,
+                "Re-attached drifted overlay loc=(${loc[0]},${loc[1]}) size=(${view.width}x${view.height}) full=(${fullW}x${fullH})",
+            )
+            if (abs(preserveAlpha - targetAlpha) > 0.005f) {
                 animateToAlpha(target = targetAlpha, durationMs = FADE_STEP_DURATION_MS)
             }
+            return
+        }
+
+        if (abs(currentAlpha - targetAlpha) > 0.005f && fadeAnimator == null) {
+            animateToAlpha(target = targetAlpha, durationMs = FADE_STEP_DURATION_MS)
+        }
+
+        if (fromSelfHeal && (forceLayoutRefresh || now - lastLayoutRefreshMs >= LAYOUT_REFRESH_INTERVAL_MS)) {
+            lastLayoutRefreshMs = now
             runCatching {
                 windowManager?.updateViewLayout(view, buildLayoutParams())
             }
@@ -183,9 +257,20 @@ class DarkerAccessibilityService : AccessibilityService() {
         }
 
         val targetAlpha = DarkerMath.percentToAlpha(dimPercent)
-        val wasUnattached = (overlayView == null || overlayView?.isAttachedToWindow != true)
+        val existing = overlayView
+        val wasUnattached = (existing == null || !existing.isAttachedToWindow)
         if (wasUnattached) {
             ensureOverlayAttached(initialAlpha = if (animate) 0f else targetAlpha)
+        } else {
+            // Confirm existing overlay still spans full physical display including status bar.
+            val (fullW, fullH) = getPhysicalDisplayBounds()
+            val loc = IntArray(2)
+            existing.getLocationOnScreen(loc)
+            if (DarkerOverlayGeometry.needsReattach(loc[0], loc[1], existing.width, existing.height, fullW, fullH)) {
+                ensureOverlayAttached(initialAlpha = if (animate && currentAlpha < 0.01f) 0f else currentAlpha)
+            } else {
+                runCatching { windowManager?.updateViewLayout(existing, buildLayoutParams()) }
+            }
         }
 
         if (!animate) {
@@ -226,6 +311,24 @@ class DarkerAccessibilityService : AccessibilityService() {
             setBackgroundColor(Color.BLACK)
             alpha = initialAlpha.coerceIn(0f, 1f)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            setPadding(0, 0, 0, 0)
+            setOnApplyWindowInsetsListener { v, insets ->
+                v.setPadding(0, 0, 0, 0)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    WindowInsets.CONSUMED
+                } else {
+                    @Suppress("DEPRECATION")
+                    insets.consumeSystemWindowInsets()
+                }
+            }
+            addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+                if (left == oldLeft && top == oldTop && right == oldRight && bottom == oldBottom) return@addOnLayoutChangeListener
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastGeometryHealMs >= LAYOUT_HEAL_THROTTLE_MS) {
+                    lastGeometryHealMs = now
+                    mainHandler.post { verifyFullScreenCoverage(fromSelfHeal = true, forceLayoutRefresh = false) }
+                }
+            }
         }
 
         val added = runCatching {
@@ -238,6 +341,9 @@ class DarkerAccessibilityService : AccessibilityService() {
         if (added) {
             overlayView = view
             currentAlpha = initialAlpha.coerceIn(0f, 1f)
+            lastGeometryHealMs = SystemClock.elapsedRealtime()
+            lastLayoutRefreshMs = lastGeometryHealMs
+            view.requestApplyInsets()
         }
     }
 
@@ -309,26 +415,50 @@ class DarkerAccessibilityService : AccessibilityService() {
         runCatching { windowManager?.removeViewImmediate(view) }
     }
 
+    private fun getPhysicalDisplayBounds(): Pair<Int, Int> {
+        val wm = windowManager ?: getSystemService(WindowManager::class.java).also { windowManager = it }
+            ?: return 0 to 0
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = wm.maximumWindowMetrics.bounds
+            bounds.width() to bounds.height()
+        } else {
+            val dm = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            wm.defaultDisplay.getRealMetrics(dm)
+            dm.widthPixels to dm.heightPixels
+        }
+    }
+
     private fun buildLayoutParams(): WindowManager.LayoutParams {
+        val (fullW, fullH) = getPhysicalDisplayBounds()
+        val lpWidth = if (fullW > 0) fullW else WindowManager.LayoutParams.MATCH_PARENT
+        val lpHeight = if (fullH > 0) fullH else WindowManager.LayoutParams.MATCH_PARENT
+
         @Suppress("DEPRECATION")
         val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR or
             WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS
 
         return WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
+            lpWidth,
+            lpHeight,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             flags,
             PixelFormat.TRANSLUCENT,
         ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = 0
+            y = 0
             alpha = 1.0f
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
                 fitInsetsTypes = 0
+                fitInsetsSides = 0
+                isFitInsetsIgnoringVisibility = true
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
@@ -337,11 +467,15 @@ class DarkerAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val TAG = "DarkerA11y"
+        private const val SYSTEM_UI_PACKAGE = "com.android.systemui"
 
         const val FADE_IN_DURATION_MS = 3000L
         const val FADE_OUT_DURATION_MS = 1200L
         const val FADE_PAUSE_DURATION_MS = 900L
         const val FADE_STEP_DURATION_MS = 850L
+        private const val EVENT_CHECK_THROTTLE_MS = 1500L
+        private const val LAYOUT_HEAL_THROTTLE_MS = 2000L
+        private const val LAYOUT_REFRESH_INTERVAL_MS = 30_000L
         private val FADE_INTERPOLATOR = PathInterpolator(0.25f, 0.1f, 0.25f, 1.0f)
 
         @Volatile
@@ -370,7 +504,7 @@ class DarkerAccessibilityService : AccessibilityService() {
         fun verifyAttachedNow() {
             val svc = instance ?: return
             svc.mainHandler.post {
-                svc.ensureOverlayMatchesPrefs(fromSelfHeal = true)
+                svc.verifyFullScreenCoverage(fromSelfHeal = true, forceLayoutRefresh = true)
             }
         }
     }
