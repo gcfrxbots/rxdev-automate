@@ -6,4 +6,4 @@
     android:canPerformGestures="false"
     android:canRetrieveWindowContent="false"
     android:description="@string/darker_a11y_description"
-    android:notificationTimeout="500" />
+    android:notificationTimeout="50" />
