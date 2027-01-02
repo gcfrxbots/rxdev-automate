@@ -1,6 +1,7 @@
 package com.rxdev.automate.blocker
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppBlockerEngineTest {
@@ -108,5 +109,57 @@ class AppBlockerEngineTest {
         )
         assertEquals(14, AppBlockerMath.effectivePauseSeconds(cfg, "com.instagram.android"))
         assertEquals(8, AppBlockerMath.effectivePauseSeconds(cfg, "com.tiktok.android"))
+    }
+
+    @Test
+    fun breathTideIsSmoothSymmetricAndEndsAtBottom() {
+        assertEquals(0f, AppBlockerMath.computeBreathTide(0f), 0.0001f)
+        assertEquals(0f, AppBlockerMath.computeBreathTide(-0.1f), 0.0001f)
+        assertEquals(1f, AppBlockerMath.computeBreathTide(0.44f), 0.0001f)
+        assertEquals(1f, AppBlockerMath.computeBreathTide(0.50f), 0.0001f)
+        assertEquals(1f, AppBlockerMath.computeBreathTide(0.56f), 0.0001f)
+        assertEquals(0f, AppBlockerMath.computeBreathTide(1f), 0.0001f)
+        assertEquals(0f, AppBlockerMath.computeBreathTide(1.2f), 0.0001f)
+
+        // Symmetric rise and fall
+        assertEquals(
+            AppBlockerMath.computeBreathTide(0.22f),
+            AppBlockerMath.computeBreathTide(0.78f),
+            0.0001f,
+        )
+        // Very slow near the top crest compared to mid-rise
+        val midSlope = AppBlockerMath.computeBreathTide(0.24f) - AppBlockerMath.computeBreathTide(0.20f)
+        val crestSlope = AppBlockerMath.computeBreathTide(0.44f) - AppBlockerMath.computeBreathTide(0.40f)
+        assertTrue("Expected crest slope ($crestSlope) < mid slope ($midSlope)", crestSlope < midSlope)
+    }
+
+    @Test
+    fun formatsAttemptsAndTimeSpentLabels() {
+        assertEquals("1 attempt to open Instagram today", AppBlockerMath.formatAttemptsLabel(1, "Instagram"))
+        assertEquals("4 attempts to open Instagram today", AppBlockerMath.formatAttemptsLabel(4, "Instagram"))
+        assertEquals("0 minutes spent on Instagram today", AppBlockerMath.formatTimeSpentLabel(0L, "Instagram"))
+        assertEquals("Less than 1 minute spent on Instagram today", AppBlockerMath.formatTimeSpentLabel(25_000L, "Instagram"))
+        assertEquals("1 minute spent on Instagram today", AppBlockerMath.formatTimeSpentLabel(60_000L, "Instagram"))
+        assertEquals("18 minutes spent on Instagram today", AppBlockerMath.formatTimeSpentLabel(18 * 60_000L, "Instagram"))
+        assertEquals("1 hour spent on Instagram today", AppBlockerMath.formatTimeSpentLabel(60 * 60_000L, "Instagram"))
+        assertEquals("2 hours 5 minutes spent on Instagram today", AppBlockerMath.formatTimeSpentLabel((125) * 60_000L, "Instagram"))
+    }
+
+    @Test
+    fun recordsElapsedForegroundSessionOnExitAndScreenOff() {
+        val recorded = mutableListOf<Pair<String, Long>>()
+        val engine = AppBlockerEngine(onUsageRecorded = { pkg, ms -> recorded.add(pkg to ms) })
+        val cfg = baseConfig(relockMode = RelockMode.EVERY_EXIT)
+
+        engine.onCountdownCompleted("com.instagram.android", 10_000L)
+        engine.onWindowStateChanged("com.miui.home", "Launcher", cfg, 70_000L)
+        assertEquals(listOf("com.instagram.android" to 60_000L), recorded)
+
+        engine.onCountdownCompleted("com.instagram.android", 100_000L)
+        engine.onScreenOff(145_000L)
+        assertEquals(
+            listOf("com.instagram.android" to 60_000L, "com.instagram.android" to 45_000L),
+            recorded,
+        )
     }
 }

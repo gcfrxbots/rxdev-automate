@@ -70,6 +70,7 @@ internal fun AppBlockerDetailScreen(
     controller: AppBlockerController,
     isHyperOs: Boolean,
     onOpenAccessibility: () -> Unit,
+    onOpenUsageAccess: () -> Unit,
     onOpenHyperOsPopups: () -> Unit,
     onOpenHyperOsAutostart: () -> Unit,
     onOpenBattery: () -> Unit,
@@ -309,6 +310,7 @@ internal fun AppBlockerDetailScreen(
                             putExtra(AppBlockerPauseActivity.EXTRA_TARGET_LABEL, "Instagram")
                             putExtra(AppBlockerPauseActivity.EXTRA_PAUSE_SECONDS, cfg.pauseSeconds)
                             putExtra(AppBlockerPauseActivity.EXTRA_OPENS_TODAY, 2)
+                            putExtra(AppBlockerPauseActivity.EXTRA_TIME_SPENT_MS, 18 * 60_000L)
                             putExtra(AppBlockerPauseActivity.EXTRA_IS_PREVIEW, true)
                         }
                         context.startActivity(previewIntent)
@@ -347,6 +349,13 @@ internal fun AppBlockerDetailScreen(
                     badge = if (state.accessibilityConnected) "Connected" else "Enable",
                     ok = state.accessibilityConnected,
                     onClick = onOpenAccessibility,
+                )
+                SettingActionRow(
+                    title = "Usage Access (Full Daily Time)",
+                    subtitle = "Optional — adds system daily screen time alongside local session tracking",
+                    badge = if (state.hasUsageAccess) "Granted" else "Optional",
+                    ok = state.hasUsageAccess,
+                    onClick = onOpenUsageAccess,
                 )
                 if (isHyperOs) {
                     SettingActionRow(

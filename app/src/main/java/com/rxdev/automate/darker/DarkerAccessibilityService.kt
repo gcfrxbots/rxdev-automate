@@ -52,6 +52,7 @@ class DarkerAccessibilityService : AccessibilityService() {
     private var pendingBlockerLabel: String? = null
     private var pendingBlockerSeconds: Int = 8
     private var pendingBlockerOpens: Int = 1
+    private var pendingBlockerTimeSpentMs: Long = 0L
     private var currentAlpha: Float = 0f
     private var fadeAnimator: ValueAnimator? = null
     private var receiverRegistered: Boolean = false
@@ -101,8 +102,9 @@ class DarkerAccessibilityService : AccessibilityService() {
         val cls = event.className?.toString()
         if (pkg.isNotEmpty() && app.appBlockerController.onWindowStateChanged(pkg, cls) == AppBlockerEngine.InterceptionAction.BLOCK) {
             val (pauseSec, opensToday) = app.appBlockerController.recordBlockedOpen(pkg)
+            val timeSpentMs = app.appBlockerController.getTimeSpentTodayMs(pkg)
             val label = app.appBlockerController.getAppLabel(pkg)
-            mainHandler.post { triggerBlockerInterception(pkg, label, pauseSec, opensToday) }
+            mainHandler.post { triggerBlockerInterception(pkg, label, pauseSec, opensToday, timeSpentMs) }
         }
 
         // 2. Darker full-screen dimmer geometry self-healing.
@@ -156,15 +158,22 @@ class DarkerAccessibilityService : AccessibilityService() {
         (application as? AutomateApplication)?.darkerController?.onServiceStateChanged()
     }
 
-    private fun triggerBlockerInterception(pkg: String, label: String, pauseSec: Int, opensToday: Int) {
+    private fun triggerBlockerInterception(
+        pkg: String,
+        label: String,
+        pauseSec: Int,
+        opensToday: Int,
+        timeSpentMs: Long,
+    ) {
         pendingBlockerPackage = pkg
         pendingBlockerLabel = label
         pendingBlockerSeconds = pauseSec
         pendingBlockerOpens = opensToday
+        pendingBlockerTimeSpentMs = timeSpentMs
 
         // Frame-0 opaque shield so the blocked app never flashes while the pause Activity comes up.
         showBlockerShieldInternal()
-        launchPauseActivity(pkg, label, pauseSec, opensToday)
+        launchPauseActivity(pkg, label, pauseSec, opensToday, timeSpentMs)
 
         blockerShieldTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
         val fallback = Runnable {
@@ -174,7 +183,13 @@ class DarkerAccessibilityService : AccessibilityService() {
                 performGlobalAction(GLOBAL_ACTION_HOME)
                 val retryPkg = pendingBlockerPackage ?: return@Runnable
                 val retryLabel = pendingBlockerLabel ?: retryPkg
-                launchPauseActivity(retryPkg, retryLabel, pendingBlockerSeconds, pendingBlockerOpens)
+                launchPauseActivity(
+                    retryPkg,
+                    retryLabel,
+                    pendingBlockerSeconds,
+                    pendingBlockerOpens,
+                    pendingBlockerTimeSpentMs,
+                )
                 mainHandler.postDelayed({ dismissBlockerShieldInternal() }, 1200L)
             }
         }
@@ -182,13 +197,20 @@ class DarkerAccessibilityService : AccessibilityService() {
         mainHandler.postDelayed(fallback, BLOCKER_SHIELD_TIMEOUT_MS)
     }
 
-    private fun launchPauseActivity(pkg: String, label: String, pauseSec: Int, opensToday: Int) {
+    private fun launchPauseActivity(
+        pkg: String,
+        label: String,
+        pauseSec: Int,
+        opensToday: Int,
+        timeSpentMs: Long,
+    ) {
         val intent = Intent(this, AppBlockerPauseActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             putExtra(AppBlockerPauseActivity.EXTRA_TARGET_PACKAGE, pkg)
             putExtra(AppBlockerPauseActivity.EXTRA_TARGET_LABEL, label)
             putExtra(AppBlockerPauseActivity.EXTRA_PAUSE_SECONDS, pauseSec)
             putExtra(AppBlockerPauseActivity.EXTRA_OPENS_TODAY, opensToday)
+            putExtra(AppBlockerPauseActivity.EXTRA_TIME_SPENT_MS, timeSpentMs)
         }
         runCatching { startActivity(intent) }
             .onFailure { err -> Log.w(TAG, "Failed to launch AppBlockerPauseActivity: ${err.message}") }

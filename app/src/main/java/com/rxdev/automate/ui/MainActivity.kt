@@ -428,6 +428,7 @@ private fun RxDevAutomateApp(
                             controller = appBlockerController,
                             isHyperOs = isHyperOs,
                             onOpenAccessibility = { HyperOsHelper.openAccessibilitySettings(context) },
+                            onOpenUsageAccess = { HyperOsHelper.openUsageAccessSettings(context) },
                             onOpenHyperOsPopups = { HyperOsHelper.openXiaomiOtherPermissions(context) },
                             onOpenHyperOsAutostart = { HyperOsHelper.openXiaomiAutostartSettings(context) },
                             onOpenBattery = { HyperOsHelper.requestIgnoreBatteryOptimizations(context) },

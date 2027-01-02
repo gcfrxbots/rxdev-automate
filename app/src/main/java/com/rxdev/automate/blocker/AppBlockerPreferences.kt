@@ -25,6 +25,7 @@ data class AppBlockerConfig(
     val sessionMinutes: Int = 5,
     val statsDayKey: String = "",
     val opensToday: Map<String, Int> = emptyMap(),
+    val timeSpentMsToday: Map<String, Long> = emptyMap(),
     val resistedToday: Int = 0,
 ) {
     val totalBlockedToday: Int
@@ -47,6 +48,49 @@ object AppBlockerMath {
 
     fun dayKey(nowMs: Long = System.currentTimeMillis()): String =
         SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(nowMs))
+
+    /**
+     * Single smooth breathing tide synced to the countdown timer progress (`0f..1f`).
+     * Uses quintic smootherstep (C^2 continuous) so the tide accelerates gently from the bottom,
+     * slows to a calm pause across the top crest (`0.44..0.56`), and settles cleanly back to `0f`
+     * at the end of the timer.
+     */
+    fun computeBreathTide(progress: Float): Float {
+        if (progress <= 0f || progress >= 1f) return 0f
+        return when {
+            progress < 0.44f -> smootherstep(progress / 0.44f)
+            progress <= 0.56f -> 1f
+            else -> 1f - smootherstep((progress - 0.56f) / 0.44f)
+        }
+    }
+
+    private fun smootherstep(t: Float): Float {
+        val x = t.coerceIn(0f, 1f)
+        return x * x * x * (x * (x * 6f - 15f) + 10f)
+    }
+
+    fun formatAttemptsLabel(opensToday: Int, appLabel: String): String {
+        val safe = opensToday.coerceAtLeast(1)
+        val unit = if (safe == 1) "attempt" else "attempts"
+        return "$safe $unit to open $appLabel today"
+    }
+
+    fun formatTimeSpentLabel(durationMs: Long, appLabel: String): String {
+        val clamped = durationMs.coerceAtLeast(0L)
+        if (clamped == 0L) return "0 minutes spent on $appLabel today"
+        if (clamped < 60_000L) return "Less than 1 minute spent on $appLabel today"
+        val totalMinutes = clamped / 60_000L
+        if (totalMinutes < 60L) {
+            val unit = if (totalMinutes == 1L) "minute" else "minutes"
+            return "$totalMinutes $unit spent on $appLabel today"
+        }
+        val hours = totalMinutes / 60L
+        val mins = totalMinutes % 60L
+        val hUnit = if (hours == 1L) "hour" else "hours"
+        if (mins == 0L) return "$hours $hUnit spent on $appLabel today"
+        val mUnit = if (mins == 1L) "minute" else "minutes"
+        return "$hours $hUnit $mins $mUnit spent on $appLabel today"
+    }
 }
 
 class AppBlockerPreferences(context: Context) {
@@ -67,6 +111,7 @@ class AppBlockerPreferences(context: Context) {
             loaded.copy(
                 statsDayKey = today,
                 opensToday = emptyMap(),
+                timeSpentMsToday = emptyMap(),
                 resistedToday = 0,
             ).also { save(it) }
         } else {
