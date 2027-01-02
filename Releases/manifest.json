@@ -2,12 +2,12 @@
     "schemaVersion":  1,
     "repo":  "gcfrxbots/rxdev-automate",
     "branch":  "dev",
-    "updatedAtUtc":  "2027-01-02T04:51:07Z",
-    "versionCode":  10,
-    "versionName":  "1.6.2",
+    "updatedAtUtc":  "2027-01-02T05:12:54Z",
+    "versionCode":  11,
+    "versionName":  "1.6.3",
     "file":  "rxdev-automate.apk",
     "downloadUrl":  "https://raw.githubusercontent.com/gcfrxbots/rxdev-automate/dev/Releases/rxdev-automate.apk",
-    "sha256":  "5b328d42f5509bdfa55bf94f3b312909a9a0133f70524baf20279a7eabd01861",
+    "sha256":  "c96bd66e07d299d3d4ad319db30cd200b950aa966e5477364b2ffa7489b96cb0",
     "sizeBytes":  11788502,
-    "notes":  "Timer-synced smoother breathing tide with top slowdown and centered daily attempts + time spent stats"
+    "notes":  "Show up to 8 quests in scroll, single-line daily attempts label, and cute 700ms Continue \u0026 Close animations"
 }
