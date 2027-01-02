@@ -939,6 +939,42 @@ private fun DarkerDetailScreen(
                     color = MapInkMuted,
                 )
                 Spacer(Modifier.height(10.dp))
+                if (state.status == DarkerStatus.ACTIVE_STANDARD_OVERLAY || state.accessibilityNeedsRebind) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(WaxCrimson.copy(alpha = 0.16f))
+                            .border(1.dp, WaxCrimson.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                            .padding(10.dp),
+                    ) {
+                        Text(
+                            if (state.accessibilityNeedsRebind) {
+                                "HyperOS paused Accessibility — status bar isn't covered"
+                            } else {
+                                "Running in standard overlay — status bar isn't covered"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = ParchmentText,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Tap below to reconnect Accessibility, then lock RxDev Automate in Recents and keep Autostart ON so HyperOS doesn't drop it after an hour.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MapInkMuted,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Button(
+                            onClick = onOpenAccessibility,
+                            colors = ButtonDefaults.buttonColors(containerColor = BrassGold, contentColor = SeaDeep),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Reconnect Accessibility", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
                 SettingActionRow(
                     title = "Accessibility Service (Full Screen)",
                     subtitle = "Dims lock screen, status bar, nav bar, and notification shade",
@@ -972,6 +1008,17 @@ private fun DarkerDetailScreen(
                     badge = if (state.batteryUnrestricted) "OK" else "Set Now",
                     ok = state.batteryUnrestricted,
                     onClick = if (isHyperOs) onOpenHyperOsBattery else onOpenBattery,
+                )
+                SettingActionRow(
+                    title = "HyperOS Auto-Heal (Optional ADB)",
+                    subtitle = if (state.hasAutoRebindPermission) {
+                        "Armed — auto-rebinds Accessibility if HyperOS pauses it"
+                    } else {
+                        "adb shell pm grant com.rxdev.automate android.permission.WRITE_SECURE_SETTINGS"
+                    },
+                    badge = if (state.hasAutoRebindPermission) "Armed" else "Optional",
+                    ok = state.hasAutoRebindPermission,
+                    onClick = onOpenAccessibility,
                 )
             }
         }

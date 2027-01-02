@@ -2,12 +2,12 @@
     "schemaVersion":  1,
     "repo":  "gcfrxbots/rxdev-automate",
     "branch":  "dev",
-    "updatedAtUtc":  "2027-01-01T21:20:15Z",
-    "versionCode":  6,
-    "versionName":  "1.4.1",
+    "updatedAtUtc":  "2027-01-02T02:06:40Z",
+    "versionCode":  7,
+    "versionName":  "1.5.0",
     "file":  "rxdev-automate.apk",
     "downloadUrl":  "https://raw.githubusercontent.com/gcfrxbots/rxdev-automate/dev/Releases/rxdev-automate.apk",
-    "sha256":  "852b6ccccf4003de85f2bed42b9ef3bd36d453044bfb87a772b1bfa017c18331",
-    "sizeBytes":  11689930,
-    "notes":  "Slightly smaller Darker notification control buttons"
+    "sha256":  "e775f481dc14c253c9c5a27352a7afbe9b465ec651ca7bbf5a6b51262d5f9bd5",
+    "sizeBytes":  11706346,
+    "notes":  "Keep Darker covering status bar \u0026 full screen always on HyperOS: explicit full display bounds, zero insets, geometry self-healing, and auto-rebind support"
 }

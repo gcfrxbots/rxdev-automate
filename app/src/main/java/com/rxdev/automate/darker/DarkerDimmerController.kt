@@ -2,6 +2,8 @@ package com.rxdev.automate.darker
 
 import android.content.ComponentName
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.service.quicksettings.TileService
 import android.util.Log
@@ -25,6 +27,7 @@ data class DarkerUiState(
     val accessibilityServiceConnected: Boolean = false,
     val canDrawOverlays: Boolean = false,
     val hasNotificationPermission: Boolean = true,
+    val hasAutoRebindPermission: Boolean = false,
     val batteryUnrestricted: Boolean = false,
     val status: DarkerStatus = DarkerStatus.OFF,
     val statusNote: String? = null,
@@ -44,6 +47,7 @@ class DarkerDimmerController(
     private val prefs: DarkerPreferences,
 ) {
     private val appContext = context.applicationContext
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private val _uiState = MutableStateFlow(buildUiState(prefs.load(), null))
     val uiState: StateFlow<DarkerUiState> = _uiState.asStateFlow()
@@ -55,6 +59,9 @@ class DarkerDimmerController(
     }
 
     fun setEnabled(enabled: Boolean): DarkerConfig {
+        if (enabled && !DarkerAccessibilityService.isConnected.value && isAccessibilityEnabledInSettings()) {
+            DarkerAccessibilityRebinder.tryAutoRebind(appContext, mainHandler)
+        }
         val hasEngine = DarkerAccessibilityService.isConnected.value || HyperOsHelper.canDrawOverlays(appContext)
         if (enabled && !hasEngine) {
             val current = prefs.update { it.copy(enabled = false, paused = false) }
@@ -159,6 +166,11 @@ class DarkerDimmerController(
 
     fun onServiceStateChanged() {
         val cfg = prefs.load()
+        if (cfg.enabled && !DarkerAccessibilityService.isConnected.value && isAccessibilityEnabledInSettings()) {
+            DarkerAccessibilityRebinder.tryAutoRebind(appContext, mainHandler)
+        }
+        // When Accessibility connects while Darker is active, upgrade immediately (no competing fade)
+        // and refresh the notification subtitle so any degraded warning clears.
         applyToServices(cfg, animate = false)
         _uiState.value = buildUiState(cfg, _uiState.value.statusNote)
         requestTileUpdate()
@@ -236,6 +248,7 @@ class DarkerDimmerController(
             accessibilityServiceConnected = a11yConnected,
             canDrawOverlays = canOverlay,
             hasNotificationPermission = HyperOsHelper.hasNotificationPermission(appContext),
+            hasAutoRebindPermission = DarkerAccessibilityRebinder.hasWriteSecureSettings(appContext),
             batteryUnrestricted = HyperOsHelper.isIgnoringBatteryOptimizations(appContext),
             status = resolveStatus(cfg, a11yConnected, canOverlay),
             statusNote = note,

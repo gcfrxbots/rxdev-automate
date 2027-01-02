@@ -50,6 +50,7 @@ class DarkerOverlayService : Service() {
     private var fadeAnimator: ValueAnimator? = null
     private var pendingStopAfterFade: Boolean = false
     private var receiverRegistered: Boolean = false
+    private var fallbackRetryRunnable: Runnable? = null
 
     private val healReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent?) {
@@ -215,10 +216,37 @@ class DarkerOverlayService : Service() {
 
     override fun onDestroy() {
         isRunning = false
+        cancelFallbackRetry()
         cancelFade()
         removeOverlayViewImmediate()
         unregisterHealReceiver()
         super.onDestroy()
+    }
+
+    private fun scheduleFallbackRetry() {
+        if (fallbackRetryRunnable != null) return
+        val runnable = object : Runnable {
+            override fun run() {
+                fallbackRetryRunnable = null
+                val cfg = DarkerPreferences(this@DarkerOverlayService).load()
+                if (!cfg.enabled || cfg.paused || pendingStopAfterFade) return
+                if (DarkerAccessibilityService.isConnected.value) {
+                    applyOverlayState(cfg.dimPercent, paused = false, animate = false)
+                    updateNotification(cfg.dimPercent, paused = false)
+                    return
+                }
+                DarkerAccessibilityRebinder.tryAutoRebind(this@DarkerOverlayService, mainHandler)
+                mainHandler.postDelayed(this, FALLBACK_RETRY_INTERVAL_MS)
+                fallbackRetryRunnable = this
+            }
+        }
+        fallbackRetryRunnable = runnable
+        mainHandler.postDelayed(runnable, FALLBACK_RETRY_INTERVAL_MS)
+    }
+
+    private fun cancelFallbackRetry() {
+        fallbackRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+        fallbackRetryRunnable = null
     }
 
     private fun applyOverlayState(dimPercent: Int, paused: Boolean, animate: Boolean) {
@@ -226,13 +254,16 @@ class DarkerOverlayService : Service() {
             pendingStopAfterFade = false
             if (DarkerAccessibilityService.isConnected.value) {
                 // Full-screen Accessibility overlay handles lock screen, status bar, nav bar, and shade.
+                cancelFallbackRetry()
                 cancelFade()
                 removeOverlayViewImmediate()
                 DarkerAccessibilityService.applyState(dimPercent, paused, animate)
+                updateNotification(dimPercent, paused)
                 return@post
             }
 
             if (paused) {
+                cancelFallbackRetry()
                 val view = overlayView
                 if (view == null || !view.isAttachedToWindow) {
                     currentEffectiveAlpha = 0f
@@ -251,8 +282,13 @@ class DarkerOverlayService : Service() {
                 return@post
             }
 
+            // Try silent rebind immediately if ADB WRITE_SECURE_SETTINGS was granted.
+            DarkerAccessibilityRebinder.tryAutoRebind(this, mainHandler)
+            scheduleFallbackRetry()
+
             if (!HyperOsHelper.canDrawOverlays(this)) {
                 Log.w(TAG, "Cannot draw overlay — SYSTEM_ALERT_WINDOW not granted")
+                updateNotification(dimPercent, paused = false)
                 return@post
             }
 
@@ -265,6 +301,7 @@ class DarkerOverlayService : Service() {
             if (!animate) {
                 cancelFade()
                 setEffectiveAlphaImmediate(targetAlpha)
+                updateNotification(dimPercent, paused = false)
                 return@post
             }
 
@@ -274,12 +311,14 @@ class DarkerOverlayService : Service() {
                 FADE_STEP_DURATION_MS
             }
             animateToEffectiveAlpha(target = targetAlpha, durationMs = duration)
+            updateNotification(dimPercent, paused = false)
         }
     }
 
     private fun fadeOutAndStopSelf() {
         mainHandler.post {
             pendingStopAfterFade = true
+            cancelFallbackRetry()
             if (DarkerAccessibilityService.isConnected.value) {
                 cancelFade()
                 removeOverlayViewImmediate()
@@ -308,6 +347,7 @@ class DarkerOverlayService : Service() {
 
     private fun stopImmediate() {
         pendingStopAfterFade = false
+        cancelFallbackRetry()
         cancelFade()
         removeOverlayViewImmediate()
         unregisterHealReceiver()
@@ -508,6 +548,12 @@ class DarkerOverlayService : Service() {
         )
 
         val remoteViews = RemoteViews(packageName, R.layout.notification_darker_controls)
+        val inFallback = !DarkerAccessibilityService.isConnected.value
+        val activeSubtitle = if (inFallback) {
+            "$dimPercent% • Tap to cover status bar"
+        } else {
+            "$dimPercent% screen visible"
+        }
         if (paused) {
             remoteViews.setTextViewText(R.id.notif_darker_title, "Darker • Paused")
             remoteViews.setTextViewText(R.id.notif_darker_subtitle, "$dimPercent% screen visible")
@@ -523,7 +569,7 @@ class DarkerOverlayService : Service() {
             )
         } else {
             remoteViews.setTextViewText(R.id.notif_darker_title, "Darker • $dimPercent%")
-            remoteViews.setTextViewText(R.id.notif_darker_subtitle, "$dimPercent% screen visible")
+            remoteViews.setTextViewText(R.id.notif_darker_subtitle, activeSubtitle)
             remoteViews.setViewVisibility(R.id.notif_controls_active, View.VISIBLE)
             remoteViews.setViewVisibility(R.id.notif_controls_paused, View.GONE)
             remoteViews.setOnClickPendingIntent(
@@ -583,6 +629,7 @@ class DarkerOverlayService : Service() {
         private const val FADE_OUT_DURATION_MS = 1200L
         private const val FADE_PAUSE_DURATION_MS = 900L
         private const val FADE_STEP_DURATION_MS = 850L
+        private const val FALLBACK_RETRY_INTERVAL_MS = 15_000L
         private val FADE_INTERPOLATOR = PathInterpolator(0.25f, 0.1f, 0.25f, 1.0f)
 
         const val ACTION_APPLY_STATE = "com.rxdev.automate.action.DARKER_APPLY_STATE"

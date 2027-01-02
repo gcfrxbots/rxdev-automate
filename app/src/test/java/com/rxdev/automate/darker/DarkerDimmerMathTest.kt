@@ -79,4 +79,28 @@ class DarkerDimmerMathTest {
         assertEquals(1.0f, DarkerMath.effectiveAlphaToViewAlpha(0.75f, 0.65f), 0.0001f)
         assertEquals(0.0f, DarkerMath.effectiveAlphaToViewAlpha(0.40f, 0.0f), 0.0001f)
     }
+
+    @Test
+    fun overlayGeometryDetectsStatusBarOffsetAndClipping() {
+        assertFalse(DarkerOverlayGeometry.needsReattach(0, 0, 1200, 2670, 1200, 2670))
+        assertTrue(DarkerOverlayGeometry.needsReattach(0, 96, 1200, 2574, 1200, 2670))
+        assertTrue(DarkerOverlayGeometry.needsReattach(0, 0, 1200, 2500, 1200, 2670))
+        assertTrue(DarkerOverlayGeometry.needsReattach(12, 0, 1188, 2670, 1200, 2670))
+        assertFalse(DarkerOverlayGeometry.needsReattach(0, 0, 0, 0, 0, 0))
+    }
+
+    @Test
+    fun accessibilityRebinderPreservesOtherServices() {
+        val target = "com.rxdev.automate/com.rxdev.automate.darker.DarkerAccessibilityService"
+        val other = "com.keepebble.core/com.keepebble.core.shutterbeam.RxShutterAccessibilityService"
+        val both = "$other:$target"
+
+        assertEquals(other, DarkerAccessibilityRebinder.removeServiceFromEnabledList(both, target))
+        assertEquals(other, DarkerAccessibilityRebinder.removeServiceFromEnabledList("$target:$other", target))
+        assertEquals("", DarkerAccessibilityRebinder.removeServiceFromEnabledList(target, target))
+
+        assertEquals("$other:$target", DarkerAccessibilityRebinder.addServiceToEnabledList(other, target))
+        assertEquals(target, DarkerAccessibilityRebinder.addServiceToEnabledList("", target))
+        assertEquals(both, DarkerAccessibilityRebinder.addServiceToEnabledList(both, target))
+    }
 }
