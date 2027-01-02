@@ -2,12 +2,12 @@
     "schemaVersion":  1,
     "repo":  "gcfrxbots/rxdev-automate",
     "branch":  "dev",
-    "updatedAtUtc":  "2027-01-02T04:36:48Z",
-    "versionCode":  9,
-    "versionName":  "1.6.1",
+    "updatedAtUtc":  "2027-01-02T04:51:07Z",
+    "versionCode":  10,
+    "versionName":  "1.6.2",
     "file":  "rxdev-automate.apk",
     "downloadUrl":  "https://raw.githubusercontent.com/gcfrxbots/rxdev-automate/dev/Releases/rxdev-automate.apk",
-    "sha256":  "205cbfbcae1ed8ced5e5d18f4bb3ee9e08364691361ccc12e4444281a6c521d5",
-    "sizeBytes":  11772090,
-    "notes":  "Polish App Blocker pause screen: taller lighter tide, compact Quest Log scroll with 2-line titles, and 700ms quest launch animation"
+    "sha256":  "5b328d42f5509bdfa55bf94f3b312909a9a0133f70524baf20279a7eabd01861",
+    "sizeBytes":  11788502,
+    "notes":  "Timer-synced smoother breathing tide with top slowdown and centered daily attempts + time spent stats"
 }

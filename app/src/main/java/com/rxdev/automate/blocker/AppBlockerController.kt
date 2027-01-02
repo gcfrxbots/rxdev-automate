@@ -28,6 +28,7 @@ data class AppBlockerUiState(
     val accessibilityEnabledInSettings: Boolean = false,
     val canDrawOverlays: Boolean = false,
     val batteryUnrestricted: Boolean = false,
+    val hasUsageAccess: Boolean = false,
     val clairvoyanceInstalled: Boolean = false,
     val clairvoyanceQuestCount: Int = 0,
     val clairvoyanceHasActive: Boolean = false,
@@ -39,7 +40,10 @@ class AppBlockerController(
     private val prefs: AppBlockerPreferences,
 ) {
     private val appContext = context.applicationContext
-    private val engine = AppBlockerEngine(ownPackage = appContext.packageName)
+    private val engine = AppBlockerEngine(
+        ownPackage = appContext.packageName,
+        onUsageRecorded = { pkg, elapsedMs -> recordTimeSpent(pkg, elapsedMs) },
+    )
 
     private val _uiState = MutableStateFlow(buildUiState(prefs.load()))
     val uiState: StateFlow<AppBlockerUiState> = _uiState.asStateFlow()
@@ -120,6 +124,22 @@ class AppBlockerController(
         engine.onCountdownCompleted(packageName, System.currentTimeMillis())
     }
 
+    fun recordTimeSpent(packageName: String, elapsedMs: Long) {
+        if (packageName.isBlank() || elapsedMs <= 0L) return
+        val next = prefs.update { cur ->
+            val prev = cur.timeSpentMsToday[packageName] ?: 0L
+            cur.copy(timeSpentMsToday = cur.timeSpentMsToday + (packageName to (prev + elapsedMs)))
+        }
+        _uiState.value = buildUiState(next)
+    }
+
+    fun getTimeSpentTodayMs(packageName: String): Long {
+        if (packageName.isBlank()) return 0L
+        val localMs = prefs.load().timeSpentMsToday[packageName] ?: 0L
+        val usageStatsMs = HyperOsHelper.queryAppUsageTodayMs(appContext, packageName)
+        return maxOf(localMs, usageStatsMs)
+    }
+
     fun recordResisted(packageName: String?) {
         val next = prefs.update { cur ->
             cur.copy(resistedToday = cur.resistedToday + 1)
@@ -196,6 +216,7 @@ class AppBlockerController(
             accessibilityEnabledInSettings = isAccessibilityEnabledInSettings(),
             canDrawOverlays = HyperOsHelper.canDrawOverlays(appContext),
             batteryUnrestricted = HyperOsHelper.isIgnoringBatteryOptimizations(appContext),
+            hasUsageAccess = HyperOsHelper.hasUsageStatsPermission(appContext),
             clairvoyanceInstalled = snapshot.installed,
             clairvoyanceQuestCount = snapshot.topQuests.size + if (snapshot.activeQuest != null) 1 else 0,
             clairvoyanceHasActive = snapshot.activeQuest != null,

@@ -1,7 +1,10 @@
 package com.rxdev.automate.system
 
 import android.Manifest
+import android.app.AppOpsManager
 import android.app.StatusBarManager
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -10,10 +13,12 @@ import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
+import android.os.Process
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.rxdev.automate.R
 import com.rxdev.automate.darker.DarkerTileService
+import java.util.Calendar
 
 object HyperOsHelper {
 
@@ -91,6 +96,108 @@ object HyperOsHelper {
         }
         if (tryStart(context, intent)) return
         openAppDetails(context)
+    }
+
+    fun hasUsageStatsPermission(context: Context): Boolean = runCatching {
+        val appOps = context.getSystemService(AppOpsManager::class.java) ?: return false
+        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            appOps.unsafeCheckOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS,
+                Process.myUid(),
+                context.packageName,
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            appOps.checkOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS,
+                Process.myUid(),
+                context.packageName,
+            )
+        }
+        mode == AppOpsManager.MODE_ALLOWED
+    }.getOrDefault(false)
+
+    fun openUsageAccessSettings(context: Context) {
+        val direct = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
+            data = Uri.parse("package:${context.packageName}")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (tryStart(context, direct)) return
+        val generic = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (tryStart(context, generic)) return
+        openAppDetails(context)
+    }
+
+    fun queryAppUsageTodayMs(
+        context: Context,
+        packageName: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Long {
+        if (packageName.isBlank() || !hasUsageStatsPermission(context)) return 0L
+        return runCatching {
+            val usm = context.getSystemService(UsageStatsManager::class.java) ?: return 0L
+            val cal = Calendar.getInstance().apply {
+                timeInMillis = nowMs
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val startOfDayMs = cal.timeInMillis
+            val events = usm.queryEvents(startOfDayMs, nowMs) ?: return 0L
+            val ev = UsageEvents.Event()
+            var totalMs = 0L
+            var sessionStartMs: Long? = null
+            var activeClass: String? = null
+
+            while (events.hasNextEvent()) {
+                events.getNextEvent(ev)
+                val ts = ev.timeStamp
+                val type = ev.eventType
+                val evPkg = ev.packageName
+
+                if (type == UsageEvents.Event.SCREEN_NON_INTERACTIVE ||
+                    type == UsageEvents.Event.KEYGUARD_SHOWN
+                ) {
+                    val start = sessionStartMs
+                    if (start != null) {
+                        totalMs += (ts - start).coerceAtLeast(0L)
+                        sessionStartMs = null
+                        activeClass = null
+                    }
+                    continue
+                }
+
+                if (evPkg == packageName) {
+                    when (type) {
+                        UsageEvents.Event.ACTIVITY_RESUMED -> {
+                            if (sessionStartMs == null) {
+                                sessionStartMs = ts
+                            }
+                            activeClass = ev.className
+                        }
+                        UsageEvents.Event.ACTIVITY_PAUSED,
+                        UsageEvents.Event.ACTIVITY_STOPPED,
+                        -> {
+                            val start = sessionStartMs
+                            if (start != null && (activeClass == null || ev.className == activeClass || type == UsageEvents.Event.ACTIVITY_STOPPED)) {
+                                totalMs += (ts - start).coerceAtLeast(0L)
+                                sessionStartMs = null
+                                activeClass = null
+                            }
+                        }
+                    }
+                } else if (type == UsageEvents.Event.ACTIVITY_RESUMED && sessionStartMs != null) {
+                    // User switched to a different app; close open session cleanly.
+                    totalMs += (ts - sessionStartMs).coerceAtLeast(0L)
+                    sessionStartMs = null
+                    activeClass = null
+                }
+            }
+            totalMs
+        }.getOrDefault(0L)
     }
 
     fun openXiaomiAutostartSettings(context: Context) {

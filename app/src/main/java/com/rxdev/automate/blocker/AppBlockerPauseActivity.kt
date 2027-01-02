@@ -123,6 +123,7 @@ class AppBlockerPauseActivity : ComponentActivity() {
         val pauseSeconds = (intent?.getIntExtra(EXTRA_PAUSE_SECONDS, AppBlockerMath.DEFAULT_PAUSE_SECONDS)
             ?: AppBlockerMath.DEFAULT_PAUSE_SECONDS).coerceIn(1, 120)
         val opensToday = intent?.getIntExtra(EXTRA_OPENS_TODAY, 1) ?: 1
+        val timeSpentMs = intent?.getLongExtra(EXTRA_TIME_SPENT_MS, 0L) ?: 0L
         val isPreview = intent?.getBooleanExtra(EXTRA_IS_PREVIEW, false) ?: false
 
         setContent {
@@ -131,6 +132,7 @@ class AppBlockerPauseActivity : ComponentActivity() {
                     targetLabel = targetLabel,
                     pauseSeconds = pauseSeconds,
                     opensToday = opensToday,
+                    timeSpentMs = timeSpentMs,
                     isPreview = isPreview,
                     onLeaveApp = {
                         if (!isPreview) {
@@ -177,6 +179,7 @@ class AppBlockerPauseActivity : ComponentActivity() {
         const val EXTRA_TARGET_LABEL = "target_label"
         const val EXTRA_PAUSE_SECONDS = "pause_seconds"
         const val EXTRA_OPENS_TODAY = "opens_today"
+        const val EXTRA_TIME_SPENT_MS = "time_spent_ms"
         const val EXTRA_IS_PREVIEW = "is_preview"
     }
 }
@@ -186,6 +189,7 @@ private fun PauseScreenContent(
     targetLabel: String,
     pauseSeconds: Int,
     opensToday: Int,
+    timeSpentMs: Long,
     isPreview: Boolean,
     onLeaveApp: () -> Unit,
     onContinueToApp: () -> Unit,
@@ -244,36 +248,26 @@ private fun PauseScreenContent(
         }
     }
 
-    // Breathing tide animation: 4s slow rise (inhale) + 4s gentle fall (exhale)
-    val breathTransition = rememberInfiniteTransition(label = "breathingTide")
-    val tideHeight by breathTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "tideLevel",
-    )
-    val breathClock by breathTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 2f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 8000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "breathClock",
-    )
-    val wavePhase by breathTransition.animateFloat(
+    // Breathing tide driven directly by countdown timer progress:
+    // rises smoothly, slows gently across the crest (0.44..0.56), and rests at the bottom at 0s.
+    val tideHeight = AppBlockerMath.computeBreathTide(ringProgress.value)
+    val breathCueText = when {
+        ringProgress.value >= 1f -> "Tide settled • ready when you are"
+        ringProgress.value < 0.44f -> "Tide rising • breathe in..."
+        ringProgress.value <= 0.56f -> "Hold gently at the crest..."
+        else -> "Tide drifting out • breathe out..."
+    }
+    // Calm horizontal ripple only (never drives vertical tide height).
+    val waveTransition = rememberInfiniteTransition(label = "waveRipple")
+    val wavePhase by waveTransition.animateFloat(
         initialValue = 0f,
         targetValue = (2 * PI).toFloat(),
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 5200, easing = LinearEasing),
+            animation = tween(durationMillis = 9500, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
         label = "wavePhase",
     )
-    val isInhaling = breathClock < 1f
 
     Box(
         modifier = Modifier
@@ -314,8 +308,8 @@ private fun PauseScreenContent(
             drawCircle(ParchmentText.copy(alpha = 0.88f), radius = 26f, center = moonCenter)
             drawCircle(Color(0xFF0A1A2B), radius = 22f, center = Offset(moonCenter.x + 11f, moonCenter.y - 5f))
 
-            // Rising / falling tide base Y (rises almost to the top of the screen on inhale!)
-            val baseY = h * (0.86f - tideHeight * 0.72f)
+            // Rising / falling tide base Y — rests cleanly near bottom at 0f and rises high at 1f
+            val baseY = h * (0.90f - tideHeight * 0.76f)
 
             fun drawTideLayer(offsetY: Float, phase: Float, amp: Float, freq: Float, fill: Brush, crest: Color, sw: Float) {
                 val path = Path().apply {
@@ -481,21 +475,45 @@ private fun PauseScreenContent(
                         color = ParchmentText,
                     )
                     Text(
-                        text = if (isInhaling) "Tide rising • breathe in..." else "Tide drifting out • breathe out...",
+                        text = breathCueText,
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium,
                         color = WaveFoam,
-                    )
-                    Text(
-                        text = if (opensToday <= 1) "Paused before opening $targetLabel"
-                        else "$targetLabel • attempt #$opensToday today",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ParchmentText.copy(alpha = 0.72f),
                     )
                 }
             }
 
             Spacer(Modifier.weight(1f))
+
+            // Prominent centered daily attempts & time-spent stats pill above the Quest Log scroll
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth(0.92f)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(SeaAbyss.copy(alpha = 0.62f))
+                    .border(1.dp, BrassGold.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = AppBlockerMath.formatAttemptsLabel(opensToday, targetLabel),
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp,
+                    color = ParchmentText,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = AppBlockerMath.formatTimeSpentLabel(timeSpentMs, targetLabel),
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = WaveFoam,
+                    textAlign = TextAlign.Center,
+                )
+            }
+
+            Spacer(Modifier.height(14.dp))
 
             // Compact, centered Pirate Map Quest Scroll sized cleanly for active + 5 quests
             PirateQuestScroll(

@@ -10,6 +10,7 @@ package com.rxdev.automate.blocker
  */
 class AppBlockerEngine(
     private val ownPackage: String = "com.rxdev.automate",
+    private val onUsageRecorded: ((String, Long) -> Unit)? = null,
 ) {
     enum class InterceptionAction { NONE, BLOCK }
 
@@ -17,6 +18,8 @@ class AppBlockerEngine(
     private var activeSessionUnlockedAtMs: Long = 0L
     private var activePausePackage: String? = null
     private var lastLaunchDispatchAtMs: Long = 0L
+    private var foregroundBlockedPackage: String? = null
+    private var foregroundStartedAtMs: Long = 0L
 
     fun onWindowStateChanged(
         packageName: String,
@@ -25,18 +28,28 @@ class AppBlockerEngine(
         nowMs: Long,
     ): InterceptionAction {
         if (!config.enabled || config.blockedPackages.isEmpty()) {
+            flushForegroundUsage(nowMs)
             return InterceptionAction.NONE
         }
         if (packageName.isBlank()) return InterceptionAction.NONE
-        // Never intercept ourselves (including AppBlockerPauseActivity)
-        if (packageName == ownPackage) return InterceptionAction.NONE
         // Ignore transient IME/keyboard and SystemUI overlay popups so typing/notifications never reset a session.
         if (isTransientSystemPackage(packageName, className)) return InterceptionAction.NONE
+        // Never intercept ourselves (including AppBlockerPauseActivity), but flush any open blocked session.
+        if (packageName == ownPackage) {
+            flushForegroundUsage(nowMs)
+            return InterceptionAction.NONE
+        }
 
         if (packageName in config.blockedPackages) {
             if (isSessionUnlocked(packageName, config, nowMs)) {
+                if (foregroundBlockedPackage != packageName) {
+                    flushForegroundUsage(nowMs)
+                    foregroundBlockedPackage = packageName
+                    foregroundStartedAtMs = nowMs
+                }
                 return InterceptionAction.NONE
             }
+            flushForegroundUsage(nowMs)
             // Prevent duplicate back-to-back launches within 450ms for the exact same opening transition.
             if (activePausePackage == packageName && (nowMs - lastLaunchDispatchAtMs) in 0L..LAUNCH_DEBOUNCE_MS) {
                 return InterceptionAction.NONE
@@ -47,6 +60,7 @@ class AppBlockerEngine(
         }
 
         // User navigated to a real non-blocked app (or home launcher).
+        flushForegroundUsage(nowMs)
         if (config.relockMode == RelockMode.EVERY_EXIT) {
             activeSessionPackage = null
             activeSessionUnlockedAtMs = 0L
@@ -55,7 +69,8 @@ class AppBlockerEngine(
         return InterceptionAction.NONE
     }
 
-    fun onScreenOff() {
+    fun onScreenOff(nowMs: Long = System.currentTimeMillis()) {
+        flushForegroundUsage(nowMs)
         activeSessionPackage = null
         activeSessionUnlockedAtMs = 0L
         activePausePackage = null
@@ -63,12 +78,20 @@ class AppBlockerEngine(
     }
 
     fun onCountdownCompleted(packageName: String, nowMs: Long) {
+        if (foregroundBlockedPackage != null && foregroundBlockedPackage != packageName) {
+            flushForegroundUsage(nowMs)
+        }
         activeSessionPackage = packageName
         activeSessionUnlockedAtMs = nowMs
         activePausePackage = null
+        foregroundBlockedPackage = packageName
+        foregroundStartedAtMs = nowMs
     }
 
-    fun onUserExited(packageName: String) {
+    fun onUserExited(packageName: String, nowMs: Long = System.currentTimeMillis()) {
+        if (foregroundBlockedPackage == packageName) {
+            flushForegroundUsage(nowMs)
+        }
         if (activeSessionPackage == packageName) {
             activeSessionPackage = null
             activeSessionUnlockedAtMs = 0L
@@ -80,6 +103,18 @@ class AppBlockerEngine(
 
     fun clearSessions() {
         onScreenOff()
+    }
+
+    private fun flushForegroundUsage(nowMs: Long) {
+        val pkg = foregroundBlockedPackage ?: return
+        val startedAt = foregroundStartedAtMs
+        foregroundBlockedPackage = null
+        foregroundStartedAtMs = 0L
+        if (startedAt <= 0L) return
+        val elapsed = (nowMs - startedAt).coerceIn(0L, MAX_SINGLE_SESSION_MS)
+        if (elapsed > 0L) {
+            onUsageRecorded?.invoke(pkg, elapsed)
+        }
     }
 
     private fun isSessionUnlocked(packageName: String, config: AppBlockerConfig, nowMs: Long): Boolean {
@@ -96,6 +131,7 @@ class AppBlockerEngine(
 
     companion object {
         private const val LAUNCH_DEBOUNCE_MS = 450L
+        private const val MAX_SINGLE_SESSION_MS = 4 * 3_600_000L
 
         internal fun isTransientSystemPackage(packageName: String, className: String?): Boolean {
             val pkg = packageName.lowercase()
