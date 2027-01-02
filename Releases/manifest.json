@@ -2,12 +2,12 @@
     "schemaVersion":  1,
     "repo":  "gcfrxbots/rxdev-automate",
     "branch":  "dev",
-    "updatedAtUtc":  "2027-01-02T04:22:26Z",
-    "versionCode":  8,
-    "versionName":  "1.6.0",
+    "updatedAtUtc":  "2027-01-02T04:36:48Z",
+    "versionCode":  9,
+    "versionName":  "1.6.1",
     "file":  "rxdev-automate.apk",
     "downloadUrl":  "https://raw.githubusercontent.com/gcfrxbots/rxdev-automate/dev/Releases/rxdev-automate.apk",
-    "sha256":  "ced5d56e27edc9c947ec3bb56b878b41cfa11cb4b99c2561aa84b1a608f334fc",
+    "sha256":  "205cbfbcae1ed8ced5e5d18f4bb3ee9e08364691361ccc12e4444281a6c521d5",
     "sizeBytes":  11772090,
-    "notes":  "Add ScreenZen-style App Blocker with breathing tide animation and Clairvoyance pirate map quest scroll"
+    "notes":  "Polish App Blocker pause screen: taller lighter tide, compact Quest Log scroll with 2-line titles, and 700ms quest launch animation"
 }
