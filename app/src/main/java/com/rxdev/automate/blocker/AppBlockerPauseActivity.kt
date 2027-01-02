@@ -625,7 +625,6 @@ private fun PauseScreenContent(
                 progress = exitAnim.value,
             )
             PauseExitAction.ContinueToApp -> ContinueSailBurstOverlay(
-                targetLabel = targetLabel,
                 progress = exitAnim.value,
             )
             PauseExitAction.CloseApp -> CloseAnchorBurstOverlay(
@@ -638,11 +637,9 @@ private fun PauseScreenContent(
 
 @Composable
 private fun ContinueSailBurstOverlay(
-    targetLabel: String,
     progress: Float,
 ) {
     val bgAlpha = (progress * 1.65f).coerceIn(0f, 0.70f)
-    val textAlpha = ((progress - 0.14f) * 2.2f).coerceIn(0f, 1f)
     val popScale = if (progress < 0.3f) {
         0.72f + (progress / 0.3f) * 0.36f
     } else {
@@ -659,7 +656,7 @@ private fun ContinueSailBurstOverlay(
             val w = size.width
             val h = size.height
             val cx = center.x
-            val cy = center.y - 36f
+            val cy = center.y
             val fade = (1f - (progress - 0.75f).coerceAtLeast(0f) * 1.8f).coerceIn(0f, 1f)
 
             // Warm golden sea-breeze glow halo behind the sailing ship
@@ -812,31 +809,6 @@ private fun ContinueSailBurstOverlay(
                 drawPath(spark, color = col.copy(alpha = ((1f - sp * 0.75f) * fade).coerceIn(0f, 1f)))
             }
         }
-
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier
-                .padding(top = 185.dp, start = 32.dp, end = 32.dp),
-        ) {
-            Text(
-                text = "SETTING SAIL...",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = BrassBright.copy(alpha = textAlpha),
-                letterSpacing = 1.5.sp,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "Opening $targetLabel",
-                fontFamily = FontFamily.Serif,
-                fontWeight = FontWeight.Bold,
-                fontSize = 18.sp,
-                color = ParchmentText.copy(alpha = textAlpha),
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
     }
 }
 
@@ -845,7 +817,6 @@ private fun CloseAnchorBurstOverlay(
     progress: Float,
 ) {
     val bgAlpha = (progress * 1.75f).coerceIn(0f, 0.74f)
-    val textAlpha = ((progress - 0.16f) * 2.2f).coerceIn(0f, 1f)
 
     Box(
         modifier = Modifier
@@ -855,7 +826,7 @@ private fun CloseAnchorBurstOverlay(
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val cx = center.x
-            val cy = center.y - 34f
+            val cy = center.y
             val restY = cy
             val startY = cy - 190f
 
@@ -996,29 +967,6 @@ private fun CloseAnchorBurstOverlay(
                     }
                 }
             }
-        }
-
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier
-                .padding(top = 185.dp, start = 32.dp, end = 32.dp),
-        ) {
-            Text(
-                text = "ANCHOR DROPPED!",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = SeafoamTeal.copy(alpha = textAlpha),
-                letterSpacing = 1.5.sp,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "Staying on course",
-                fontFamily = FontFamily.Serif,
-                fontWeight = FontWeight.Bold,
-                fontSize = 18.sp,
-                color = ParchmentText.copy(alpha = textAlpha),
-                textAlign = TextAlign.Center,
-            )
         }
     }
 }
